@@ -48,9 +48,7 @@ def copy_db(src_path, dst_path):
         dst.close()
         src.close()
 
-
 SAFETY_PREFIX = "before-restore_"   # копии, сделанные автоматически перед восстановлением
-
 
 def make_backup(db_path, backups_dir, prefix=""):
     """Создаёт папку backups/<дата_время>/ и кладёт туда копию базы. Возвращает путь к копии."""

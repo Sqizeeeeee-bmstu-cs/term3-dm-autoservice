@@ -1,18 +1,27 @@
-"""Загружает данные из CSV или JSON в таблицу SQLite (через SQLAlchemy).
+r"""Загружает данные из CSV или JSON в таблицу SQLite (через SQLAlchemy).
 
 Примеры (из любого места):
-    python import/import.py --file data/model.csv
-    python import/import.py --file data/client.json
-    python import/import.py --file data/part.csv --table Part
-    python import/import.py --file data/model.csv --db db/autoservice.sqlite
+    python io/import.py --file data/model.csv
+    python io/import.py --file data/model.csv --delimiter ',' --legacy-empty-null
+    python io/import.py --file data/client.json
+    python io/import.py --file data/part.csv --table Part
+    python io/import.py --file data/model.csv --db db/autoservice.sqlite
+
+Разделитель CSV по умолчанию — точка с запятой (;).
+В новом CSV \N означает NULL, пустое поле — пустую строку; начальная
+обратная косая черта текста удваивается. Для старых CSV из генераторов
+нужен --legacy-empty-null: пустое поле = NULL, текст читается без декодирования.
 """
 import argparse
 import csv
 import json
+import math
 import sys
+from collections import Counter
 from pathlib import Path
 
-from sqlalchemy import Float, Integer, MetaData, Table, create_engine, event, inspect
+from csv_values import decode_csv_value
+from sqlalchemy import Float, Integer, MetaData, String, Table, create_engine, event, inspect
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
@@ -33,11 +42,37 @@ def resolve_path(p: str) -> Path:
     return path if path.is_absolute() else Path.cwd() / path
 
 
-def read_csv(path: Path):
+def read_csv(path: Path, delimiter: str = ";", legacy_empty_null: bool = False):
     with open(path, newline="", encoding="utf-8-sig") as f:
-        rows = list(csv.DictReader(f))
-    # пустое поле в CSV = NULL, а не пустая строка
-    return [{k: (v if v != "" else None) for k, v in row.items()} for row in rows]
+        reader = csv.DictReader(f, delimiter=delimiter, strict=True)
+        headers = reader.fieldnames
+        if not headers:
+            raise ValueError("CSV не содержит заголовка")
+        empty = [i for i, name in enumerate(headers, start=1) if not name.strip()]
+        if empty:
+            raise ValueError(f"пустые названия столбцов CSV в позициях: {empty}")
+        duplicates = [name for name, count in Counter(headers).items() if count > 1]
+        if duplicates:
+            raise ValueError(f"повторяющиеся названия столбцов CSV: {duplicates}")
+        rows = []
+        for row in reader:
+            if None in row:
+                raise ValueError(
+                    f"строка CSV, заканчивающаяся на строке {reader.line_num}: "
+                    f"полей больше, чем в заголовке ({len(headers)}). "
+                    "Проверьте разделитель и кавычки"
+                )
+            missing = [name for name, value in row.items() if value is None]
+            if missing:
+                raise ValueError(
+                    f"строка CSV, заканчивающаяся на строке {reader.line_num}: "
+                    f"полей меньше, чем в заголовке; отсутствуют: {missing}"
+                )
+            rows.append(row)
+    return [
+        {k: decode_csv_value(v, legacy_empty_null) for k, v in row.items()}
+        for row in rows
+    ]
 
 
 def read_json(path: Path):
@@ -54,6 +89,45 @@ def find_table_name(engine, name: str) -> str:
         if t.lower() == name.lower():
             return t
     raise ValueError(f"таблица '{name}' не найдена. Есть: {', '.join(tables)}")
+
+
+def required_columns(table: Table) -> list[str]:
+    return [
+        col.name for col in table.columns
+        if not col.nullable
+        and col.default is None
+        and col.server_default is None
+        and col.computed is None
+        and col is not table.autoincrement_column
+    ]
+
+
+def validate_json_row(table: Table, row: dict, number: int):
+    location = f"объект JSON №{number}"
+    unknown = [name for name in row if name not in table.c]
+    if unknown:
+        raise ValueError(f"{location}: неизвестные поля таблицы {table.name}: {unknown}")
+    missing = [name for name in required_columns(table) if name not in row]
+    if missing:
+        raise ValueError(f"{location}: отсутствуют обязательные поля: {missing}")
+    for name, value in row.items():
+        col = table.c[name]
+        if value is None:
+            if not col.nullable and col is not table.autoincrement_column:
+                raise ValueError(f"{location}: поле {name} не допускает null")
+            continue
+        expected = None
+        if isinstance(col.type, Integer) and type(value) is not int:
+            expected = "целое число"
+        elif isinstance(col.type, Float):
+            if type(value) not in (int, float):
+                expected = "число"
+            elif type(value) is float and not math.isfinite(value):
+                expected = "конечное число"
+        elif isinstance(col.type, String) and not isinstance(value, str):
+            expected = "строка"
+        if expected:
+            raise ValueError(f"{location}: поле {name}: ожидается {expected}, получено {value!r}")
 
 
 def coerce(table: Table, row: dict, line: int) -> dict:
@@ -79,6 +153,14 @@ def main():
     parser.add_argument("--file", required=True, help="путь к .csv или .json")
     parser.add_argument("--table", help="имя таблицы (по умолчанию из имени файла)")
     parser.add_argument("--db", default=str(DEFAULT_DB), help="путь к файлу БД")
+    parser.add_argument(
+        "--delimiter", choices=[";", ","], default=";",
+        help="разделитель CSV: ';' (по умолчанию) или ','; для JSON не используется",
+    )
+    parser.add_argument(
+        "--legacy-empty-null", action="store_true",
+        help="старый CSV: пустое поле означает NULL, обратные косые черты не декодируются",
+    )
     args = parser.parse_args()
 
     file_path = resolve_path(args.file)
@@ -92,12 +174,13 @@ def main():
     ext = file_path.suffix.lower()
     try:
         if ext == ".csv":
-            rows = read_csv(file_path)
+            rows = read_csv(file_path, delimiter=args.delimiter,
+                            legacy_empty_null=args.legacy_empty_null)
         elif ext == ".json":
             rows = read_json(file_path)
         else:
             sys.exit(f"Ошибка: неподдерживаемый формат '{ext}' (нужен .csv или .json)")
-    except (ValueError, json.JSONDecodeError, UnicodeDecodeError) as e:
+    except (ValueError, csv.Error, UnicodeDecodeError) as e:
         sys.exit(f"Ошибка чтения файла: {e}")
 
     if not rows:
@@ -110,16 +193,35 @@ def main():
 
         file_cols = list(rows[0].keys())
         unknown = [c for c in file_cols if c not in table.c]
-        if unknown:
+        if unknown and ext == ".csv":
+            delimiter_hint = (
+                f" Проверьте разделитель CSV: выбран {args.delimiter!r}. "
+                "Укажите --delimiter ';' или --delimiter ','."
+                if ext == ".csv" else ""
+            )
             raise ValueError(
                 f"в файле есть столбцы, которых нет в таблице {table_name}: {unknown}. "
-                f"Столбцы таблицы: {list(table.c.keys())}"
+                f"Столбцы таблицы: {list(table.c.keys())}.{delimiter_hint}"
             )
+
+        if ext == ".csv":
+            missing_required = [
+                name for name in required_columns(table) if name not in file_cols
+            ]
+            if missing_required:
+                raise ValueError(
+                    f"в заголовке CSV отсутствуют обязательные столбцы "
+                    f"таблицы {table_name}: {missing_required}"
+                )
 
         # engine.begin(): одна транзакция, commit при успехе, rollback при исключении
         with engine.begin() as conn:
             for i, row in enumerate(rows, start=1):
-                values = coerce(table, {c: row.get(c) for c in file_cols}, i)
+                if ext == ".json":
+                    validate_json_row(table, row, i)
+                    values = row
+                else:
+                    values = coerce(table, row, i)
                 try:
                     conn.execute(table.insert().values(**values))
                 except IntegrityError as e:

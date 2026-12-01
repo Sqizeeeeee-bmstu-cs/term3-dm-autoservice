@@ -46,7 +46,7 @@ load:
 	@for t in $(LOAD_ORDER); do \
 		f=$$(ls data/$$t.csv data/$$t.json 2>/dev/null | head -n 1); \
 		if [ -z "$$f" ]; then echo "Нет файла data/$$t.csv|json, сначала make data"; exit 1; fi; \
-		$(PYTHON) io/import.py --file $$f --db $(DB) || exit 1; \
+		$(PYTHON) io/import.py --file $$f --db $(DB) --delimiter ',' --legacy-empty-null || exit 1; \
 	done
 
 stats:

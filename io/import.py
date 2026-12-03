@@ -21,7 +21,16 @@ from collections import Counter
 from pathlib import Path
 
 from csv_values import decode_csv_value
-from sqlalchemy import Float, Integer, MetaData, String, Table, create_engine, event, inspect
+from sqlalchemy import (
+    Float,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    create_engine,
+    event,
+    inspect,
+)
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 

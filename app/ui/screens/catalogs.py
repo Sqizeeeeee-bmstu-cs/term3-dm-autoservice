@@ -53,6 +53,9 @@ class CatalogPane(ttk.Frame):
         search.bind("<Return>", lambda _event: self.refresh())
         button(tools, "Найти", self.refresh).grid(row=0, column=1, padx=(0, 8))
         button(tools, "Сбросить", self.reset_search).grid(row=0, column=2)
+        button(tools, "+ Добавить", self.add, primary=True).grid(
+            row=0, column=3, padx=(12, 0)
+        )
         self.message = MessageBar(self)
         self.message.grid(row=2, column=0, sticky="ew", pady=(0, 12))
         self.message.grid_remove()
@@ -61,9 +64,6 @@ class CatalogPane(ttk.Frame):
         self.table.tree.bind("<<TreeviewSelect>>", self._selection_changed)
         actions = ttk.Frame(self)
         actions.grid(row=4, column=0, sticky="ew", pady=(16, 0))
-        button(actions, "+ Добавить", self.add, primary=True).grid(
-            row=0, column=0, padx=(0, 8)
-        )
         self.edit_button = button(actions, "Изменить", self.edit)
         self.edit_button.grid(row=0, column=1, padx=(0, 8))
         self.delete_button = button(actions, "Удалить", self.delete)
@@ -262,6 +262,7 @@ class CatalogsScreen(ttk.Frame):
             self.notebook.add(pane, text=title)
             self.panes.append(pane)
         self.notebook.bind("<<NotebookTabChanged>>", lambda _event: self.refresh())
+        self.notebook.select(1)
 
     def refresh(self):
         index = self.notebook.index(self.notebook.select())

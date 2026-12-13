@@ -9,6 +9,8 @@ from app.services.auth import AuthError
 from app.services.intake import OrderDraft, QuotedLine, money
 from app.ui.dialogs.common import FormField, RecordDialog, confirm
 from app.ui.screens.orders import JournalState
+from app.ui.theme import COLORS
+from app.ui.widgets.calendar import DateField
 from app.ui.widgets.forms import Card, ChoiceField, Field, MessageBar, button
 from app.ui.widgets.scroll import ScrollableFrame
 from app.ui.widgets.table import Column, DataTable
@@ -42,6 +44,7 @@ class IntakeScreen(ttk.Frame):
         scroll.grid(row=1, column=0, sticky="nsew")
         scroll.body.columnconfigure(0, weight=1)
         self.cards = []
+        self.card_panels = []
         for index, title in enumerate(
             ("Клиент", "Автомобиль", "Неисправность и исполнитель", "Услуги и запчасти")
         ):
@@ -50,53 +53,81 @@ class IntakeScreen(ttk.Frame):
             card.body.columnconfigure(0, weight=1)
             card.body.columnconfigure(1, weight=1)
             self.cards.append(card.body)
+            self.card_panels.append(card)
         client, car, repair, items = self.cards
-        self.client = ChoiceField(client, "Клиент")
+        for body in (client, car, repair):
+            for col in range(4):
+                body.columnconfigure(col, weight=1, uniform="fields")
+        self.client = ChoiceField(client, "Клиент *")
         self.client.grid(row=0, column=0, sticky="ew", padx=(0, 12))
-        button(client, "+ Клиент", lambda: self.new_record("Client")).grid(
-            row=0, column=1, sticky="w"
-        )
-        self.phones = self.readonly(client, "Телефоны", 1, 0)
-        button(client, "+ Телефон", lambda: self.new_record("Client_Phone")).grid(
-            row=1, column=1, sticky="w"
-        )
-        self.car = ChoiceField(car, "Автомобиль клиента")
-        self.car.grid(row=0, column=0, sticky="ew", padx=(0, 12))
-        actions = ttk.Frame(car, style="CardBody.TFrame")
-        actions.grid(row=0, column=1, sticky="w")
-        button(actions, "+ Автомобиль", lambda: self.new_record("Automobile")).pack(
-            side="left", padx=(0, 8)
-        )
-        button(actions, "+ Модель", lambda: self.new_record("Model")).pack(side="left")
-        self.vin = self.readonly(car, "VIN", 1, 0)
-        self.model = self.readonly(car, "Модель / владелец", 1, 1)
-        self.number = self.readonly(
-            repair, "Заказ", 0, 0, "Номер присвоится при сохранении"
-        )
+        self.phones = self.readonly(client, "Телефон", 0, 1)
         self.administrator = self.readonly(
-            repair, "Администратор", 0, 1, session.employee_name
+            client, "Принял заказ", 0, 2, session.employee_name
         )
         self.start = Field(
-            repair, "Дата приёма · ДД.ММ.ГГГГ", value=self.draft.start_date
+            client, "Дата приёма * · ДД.ММ.ГГГГ", value=self.draft.start_date
         )
-        self.start.grid(row=1, column=0, sticky="ew", padx=(0, 12), pady=(16, 0))
-        self.planned = Field(
-            repair, "Плановая готовность · ДД.ММ.ГГГГ", value=self.draft.planned_date
+        self.start.grid(row=0, column=3, sticky="ew")
+        client_actions = ttk.Frame(self.card_panels[0].header, style="CardBody.TFrame")
+        client_actions.pack(side="right")
+        button(client_actions, "+ Клиент", lambda: self.new_record("Client")).pack(
+            side="left", padx=(0, 8)
         )
-        self.planned.grid(row=1, column=1, sticky="ew", pady=(16, 0))
-        self.master_field = ChoiceField(repair, "Мастер")
-        self.master_field.grid(row=2, column=0, sticky="ew", padx=(0, 12), pady=(16, 0))
-        self.readonly(repair, "Статус / дата выдачи", 2, 1, "в работе / —")
-        ttk.Label(repair, text="Описание неисправности", style="Card.TLabel").grid(
-            row=3, column=0, columnspan=2, sticky="w", pady=(16, 6)
+        button(
+            client_actions, "+ Телефон", lambda: self.new_record("Client_Phone")
+        ).pack(side="left")
+        self.car = ChoiceField(car, "Марка и модель *")
+        self.car.grid(row=0, column=0, sticky="ew", padx=(0, 12))
+        self.plate = self.readonly(car, "Государственный номер", 0, 1)
+        self.vin = self.readonly(car, "VIN", 0, 2)
+        self.model = self.readonly(car, "Владелец", 0, 3)
+        car_actions = ttk.Frame(self.card_panels[1].header, style="CardBody.TFrame")
+        car_actions.pack(side="right")
+        button(car_actions, "+ Автомобиль", lambda: self.new_record("Automobile")).pack(
+            side="left", padx=(0, 8)
+        )
+        button(car_actions, "+ Модель", lambda: self.new_record("Model")).pack(
+            side="left"
+        )
+        for panel in (client_actions, car_actions):
+            for control in panel.winfo_children():
+                control.configure(style="Link.TButton")
+        ttk.Label(repair, text="Описание неисправности *", style="Card.TLabel").grid(
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 6)
         )
         self.fault = tk.Text(
-            repair, height=4, wrap="word", undo=True, relief="solid", borderwidth=1
+            repair,
+            height=2,
+            wrap="word",
+            undo=True,
+            relief="flat",
+            borderwidth=0,
+            highlightthickness=1,
+            highlightbackground=COLORS["border"],
+            highlightcolor=COLORS["primary"],
+            background=COLORS["surface"],
+            foreground=COLORS["text"],
+            padx=10,
+            pady=9,
         )
-        self.fault.grid(row=4, column=0, columnspan=2, sticky="ew")
+        self.fault.grid(row=1, column=0, columnspan=2, sticky="ew", padx=(0, 12))
         self.fault.insert("1.0", self.draft.malfunction)
         self.fault.edit_modified(False)
         self.fault.bind("<<Modified>>", self._fault_changed)
+        self.master_field = ChoiceField(repair, "Мастер-механик *")
+        self.master_field.grid(row=0, column=2, rowspan=2, sticky="new", padx=(0, 12))
+        self.readonly(repair, "Статус", 0, 3, "в работе").grid_configure(rowspan=2)
+        self.planned = DateField(
+            repair,
+            "Плановая готовность",
+            value=self.draft.planned_date,
+            minimum=lambda: self.start.value.get(),
+        )
+        self.planned.grid(row=2, column=0, sticky="ew", padx=(0, 12), pady=(12, 0))
+        self.readonly(repair, "Дата выдачи", 2, 1, "—")
+        self.number = self.readonly(
+            repair, "Номер заказ-наряда", 2, 2, "Присвоится при сохранении"
+        )
         self.table = DataTable(
             items,
             [
@@ -109,6 +140,11 @@ class IntakeScreen(ttk.Frame):
             on_open=lambda _key: self.edit_line(),
         )
         self.table.grid(row=0, column=0, columnspan=2, sticky="ew")
+        self.table.tree.configure(height=1, show="")
+        self.empty_lines = ttk.Label(
+            items, text="Позиции пока не добавлены", style="CardBodyText.TLabel"
+        )
+        self.empty_lines.grid(row=0, column=0, columnspan=2, sticky="w", pady=8)
         actions = ttk.Frame(items, style="CardBody.TFrame")
         actions.grid(row=1, column=0, columnspan=2, sticky="w", pady=12)
         for title, command in (
@@ -117,19 +153,23 @@ class IntakeScreen(ttk.Frame):
             ("Количество", self.edit_line),
             ("Удалить", self.remove_line),
         ):
-            button(actions, title, command).pack(side="left", padx=(0, 8))
+            control = button(actions, title, command)
+            control.configure(style="Link.TButton")
+            control.pack(side="left", padx=(0, 16))
         self.total = ttk.Label(items, style="CardTitle.TLabel")
         self.total.grid(row=2, column=0, columnspan=2, sticky="e")
         hint = ttk.Label(
             items,
-            text="Запчасти спишутся со склада один раз при сохранении заказа. До сохранения позиции — черновик.",
+            text="Стоимость рассчитывается по действующему прайсу. Запчасти учитываются при сохранении заказа.",
             style="LoginHint.TLabel",
             wraplength=650,
         )
         hint.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(12, 0))
         footer = ttk.Frame(self)
         footer.grid(row=2, column=0, sticky="ew", pady=(16, 0))
-        self.save_button = button(footer, "Создать заказ", self.save, primary=True)
+        self.save_button = button(
+            footer, "Принять и создать заказ", self.save, primary=True
+        )
         self.save_button.pack(side="left", padx=(0, 8))
         button(footer, "Отмена", self.cancel).pack(side="left", padx=(0, 8))
         button(footer, "Обновить справочники", self.refresh).pack(side="left")
@@ -149,8 +189,8 @@ class IntakeScreen(ttk.Frame):
             row=row,
             column=column,
             sticky="ew",
-            padx=(0, 12) if column == 0 else 0,
-            pady=(16, 0),
+            padx=(0, 12) if column < 3 else 0,
+            pady=(12, 0) if row > 0 else 0,
         )
         return field
 
@@ -206,9 +246,8 @@ class IntakeScreen(ttk.Frame):
             {},
         )
         self.vin.value.set(car.get("vin", "—"))
-        self.model.value.set(
-            f"{car['brand']} {car['model_name']} / {car['owner_name']}" if car else "—"
-        )
+        self.plate.value.set(car.get("gos_number", "—"))
+        self.model.value.set(car.get("owner_name", "—"))
         self._render_lines()
 
     def refresh(self):
@@ -266,6 +305,15 @@ class IntakeScreen(ttk.Frame):
         self.table.set_rows(
             rows, key=lambda row: row["key"], empty_text="Позиции пока не добавлены"
         )
+        self.table.tree.configure(height=max(1, min(3, len(rows))))
+        if rows:
+            self.table.grid()
+            self.empty_lines.grid_remove()
+            self.table.status.grid_remove()
+            self.table.tree.grid()
+        else:
+            self.table.grid_remove()
+            self.empty_lines.grid()
         self.total.configure(
             text=f"Итого: {total:.2f} ₽" if valid else "Исправьте позиции заказа"
         )

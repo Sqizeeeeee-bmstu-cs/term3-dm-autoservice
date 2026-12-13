@@ -51,6 +51,23 @@ class OrderService:
                 (master_id, number),
             )
 
+    def change_planned_date(self, number, planned_date, *, expected):
+        planned = to_database(planned_date)
+        with self.database.transaction() as con:
+            row = self._current(number, "orders.schedule", expected)
+            if row["status"] not in REPAIR_STATUSES or row["end_date"] is not None:
+                raise ValueError(
+                    "Нельзя менять плановую дату выданного или отменённого заказа."
+                )
+            if planned < row["start_date"]:
+                raise ValueError(
+                    "Плановая готовность не может быть раньше даты приёма."
+                )
+            con.execute(
+                "UPDATE Work_Order SET planned_date=? WHERE order_number=?",
+                (planned, number),
+            )
+
     def issue(self, number, end_date, *, expected):
         end = to_database(end_date)
         with self.database.transaction() as con:

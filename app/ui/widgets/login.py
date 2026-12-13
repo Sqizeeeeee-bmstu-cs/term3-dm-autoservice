@@ -62,6 +62,7 @@ class LoginField(ttk.Frame):
         super().__init__(parent, style="CardBody.TFrame")
         self.columnconfigure(0, weight=1)
         self.value = tk.StringVar(self)
+        self._has_error = False
         ttk.Label(self, text=label, style="Card.TLabel").grid(
             row=0, column=0, sticky="w", pady=(0, 10)
         )
@@ -81,8 +82,11 @@ class LoginField(ttk.Frame):
             show="•" if password else "",
             style="Login.TEntry",
             width=12,
+            cursor="xterm",
         )
         self.entry.grid(row=0, column=0, sticky="ew", padx=3, pady=5)
+        self.surface.bind("<Button-1>", lambda _event: self.focus_input())
+        self.surface.body.bind("<Button-1>", lambda _event: self.focus_input())
         self.placeholder = ttk.Label(
             self.surface.body,
             text="••••••••" if password else "Введите логин",
@@ -104,8 +108,19 @@ class LoginField(ttk.Frame):
         self.error.grid(row=2, column=0, sticky="ew", pady=(4, 0))
         self.error.grid_remove()
         self._trace = self.value.trace_add("write", self._placeholder)
-        self.entry.bind("<FocusIn>", self._placeholder)
-        self.entry.bind("<FocusOut>", self._placeholder)
+        self.entry.bind("<FocusIn>", self._focus_changed)
+        self.entry.bind("<FocusOut>", self._focus_changed)
+
+    def _focus_changed(self, event=None):
+        self._placeholder(event)
+        self.surface.border = (
+            COLORS["error"]
+            if self._has_error
+            else COLORS["primary"]
+            if self.focus_get() == self.entry
+            else COLORS["border"]
+        )
+        self.surface._draw()
 
     def _placeholder(self, _event=None, *_args):
         if self.value.get() or self.focus_get() == self.entry:
@@ -124,9 +139,9 @@ class LoginField(ttk.Frame):
         self.placeholder.grid_remove()
 
     def set_error(self, message=""):
+        self._has_error = bool(message)
         self.error.configure(text=message)
-        self.surface.border = COLORS["error"] if message else COLORS["border"]
-        self.surface._draw()
+        self._focus_changed()
         if message:
             self.error.grid()
         else:
@@ -145,10 +160,10 @@ class LoginButton(RoundedSurface):
             fill=COLORS["primary"],
             border=COLORS["primary"],
             radius=10,
-            padding=10,
+            padding=0,
         )
         self.widget = ttk.Button(
-            self.body, text="Войти", command=command, style="LoginPrimary.TButton"
+            self.body, text="Войти", command=command, style="Card.Primary.TButton"
         )
         self.widget.pack(fill="both", expand=True)
         self.widget.bind("<Return>", lambda _event: self.widget.invoke())

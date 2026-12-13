@@ -6,15 +6,15 @@ from collections.abc import Hashable, Iterable
 from tkinter import ttk
 
 from app.ui.theme import COLORS
+from app.ui.widgets.login import RoundedSurface
 
 
 class Field(ttk.Frame):
     def __init__(self, parent, label: str, *, value: str = "", password: bool = False):
         super().__init__(parent, style="CardBody.TFrame", padding=0)
         self.columnconfigure(0, weight=1)
-        ttk.Label(self, text=label, style="Card.TLabel").grid(
-            row=0, column=0, sticky="w", pady=(0, 6)
-        )
+        self.label = ttk.Label(self, text=label, style="Card.TLabel", justify="left")
+        self.label.grid(row=0, column=0, sticky="w", pady=(0, 6))
         self.value = tk.StringVar(self, value=value)
         self.entry = ttk.Entry(
             self, textvariable=self.value, show="•" if password else ""
@@ -31,7 +31,7 @@ class Field(ttk.Frame):
         self.error.grid_remove()
         self.bind(
             "<Configure>",
-            lambda event: self.error.configure(wraplength=max(80, event.width - 8)),
+            self._resize,
         )
         if password:
             self.toggle = ttk.Button(
@@ -44,6 +44,11 @@ class Field(ttk.Frame):
         self.entry.configure(show="" if hidden else "•")
         self.toggle.configure(text="Скрыть" if hidden else "Показать")
         self.entry.focus_set()
+
+    def _resize(self, event):
+        width = max(80, event.width - 8)
+        self.label.configure(wraplength=width)
+        self.error.configure(wraplength=width)
 
     def set_error(self, message: str = ""):
         self.error.configure(text=message)
@@ -65,8 +70,11 @@ class ChoiceField(ttk.Frame):
     ):
         super().__init__(parent, style="CardBody.TFrame")
         self.columnconfigure(0, weight=1)
-        ttk.Label(self, text=label, style="Card.TLabel").grid(
-            row=0, column=0, sticky="w", pady=(0, 6)
+        self.label = ttk.Label(self, text=label, style="Card.TLabel", justify="left")
+        self.label.grid(row=0, column=0, sticky="w", pady=(0, 6))
+        self.bind(
+            "<Configure>",
+            lambda event: self.label.configure(wraplength=max(80, event.width - 8)),
         )
         self.combo = ttk.Combobox(self, state="readonly")
         self.combo.grid(row=1, column=0, sticky="ew")
@@ -122,24 +130,44 @@ class MessageBar(tk.Label):
         )
 
 
-class Card(ttk.Frame):
+class Card(RoundedSurface):
     def __init__(self, parent, title: str):
-        super().__init__(parent, style="Card.TFrame", padding=20)
-        self.columnconfigure(0, weight=1)
-        ttk.Label(self, text=title, style="CardTitle.TLabel").grid(
-            row=0, column=0, sticky="w", pady=(0, 16)
+        super().__init__(
+            parent,
+            background=COLORS["background"],
+            fill=COLORS["surface"],
+            border=COLORS["border"],
+            radius=8,
+            padding=18,
         )
-        self.body = ttk.Frame(self, style="CardBody.TFrame")
-        self.body.grid(row=1, column=0, sticky="nsew")
-        self.rowconfigure(1, weight=1)
+        interior = self.body
+        interior.columnconfigure(0, weight=1)
+        self.title = ttk.Label(interior, text=title, style="CardTitle.TLabel")
+        self.title.grid(row=0, column=0, sticky="w", pady=(0, 12))
+        self.header = ttk.Frame(interior, style="CardBody.TFrame")
+        self.header.grid(row=0, column=1, sticky="e", pady=(0, 12))
+        self.body = ttk.Frame(interior, style="CardBody.TFrame")
+        self.body.columnconfigure(0, weight=1)
+        self.body.grid(row=1, column=0, columnspan=2, sticky="nsew")
+        interior.rowconfigure(1, weight=1)
 
 
 def button(parent, text, command, *, primary=False):
+    current = parent
+    card = False
+    while current is not None:
+        if (
+            isinstance(current, ttk.Frame)
+            and current.cget("style") == "CardBody.TFrame"
+        ):
+            card = True
+            break
+        current = getattr(current, "master", None)
     widget = ttk.Button(
         parent,
         text=text,
         command=command,
-        style="Primary.TButton" if primary else "TButton",
+        style=("Card." if card else "") + ("Primary.TButton" if primary else "TButton"),
     )
 
     def invoke(_event):

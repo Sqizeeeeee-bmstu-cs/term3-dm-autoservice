@@ -16,6 +16,7 @@ from app.services.catalogs import CatalogService
 from app.services.exchange import ExchangeService
 from app.services.intake import IntakeService
 from app.services.orders import OrderService
+from app.services.reports import ReportService
 from app.services.sql import SQLService
 from app.services.workspace import WorkspaceService
 from app.ui.jobs import Jobs
@@ -26,6 +27,7 @@ from app.ui.screens.intake import IntakeScreen
 from app.ui.screens.login import LoginScreen
 from app.ui.screens.order import OrderScreen
 from app.ui.screens.orders import OrdersScreen
+from app.ui.screens.reports import DocumentScreen, SummaryScreen
 from app.ui.screens.sql import SQLScreen
 from app.ui.shell import Shell
 from app.ui.theme import apply_theme
@@ -44,6 +46,7 @@ class Application(tk.Tk):
         self.database = Database()
         self.auth = AuthService(self.database, config.accounts_file)
         self.workspace = WorkspaceService(Repository(self.database), self.auth)
+        self.reports = ReportService(self.workspace)
         self.catalogs = CatalogService(self.database, self.auth)
         self.intake = IntakeService(self.database, self.auth)
         self.context = NavigationContext()
@@ -70,6 +73,8 @@ class Application(tk.Tk):
         self.register_screen("parts", lambda parent: OrderScreen(parent, self, "parts"))
         self.register_screen("sql", lambda parent: SQLScreen(parent, self))
         self.register_screen("exchange", lambda parent: ExchangeScreen(parent, self))
+        self.register_screen("summary", lambda parent: SummaryScreen(parent, self))
+        self.register_screen("document", lambda parent: DocumentScreen(parent, self))
         self.current_screen: ttk.Frame | None = None
         self.current_route = "connection"
         self.title(APP_TITLE)

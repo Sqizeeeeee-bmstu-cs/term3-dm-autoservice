@@ -1,0 +1,14 @@
+[
+  {
+    "login": "admin.demo",
+    "password": "AdminDemo2026!"
+  },
+  {
+    "login": "master.demo",
+    "password": "MasterDemo2026!"
+  },
+  {
+    "login": "master2.demo",
+    "password": "MasterTwo2026!"
+  }
+]

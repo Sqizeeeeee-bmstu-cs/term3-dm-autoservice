@@ -67,7 +67,8 @@ SPECS = {
             (
                 ("vin", "VIN"),
                 ("gos_number", "Госномер"),
-                ("model_label", "Марка и модель"),
+                ("brand", "Марка"),
+                ("model_name", "Модель"),
                 ("client_label", "Владелец"),
             ),
         ),
@@ -204,6 +205,11 @@ class CatalogService:
             if field.reference
         }
         phones = {}
+        models = (
+            {r["model_id"]: dict(r) for r in self.database.query("SELECT * FROM Model")}
+            if table == "Automobile"
+            else {}
+        )
         if table == "Client":
             for row in self.database.query("SELECT * FROM Client_Phone ORDER BY phone"):
                 phones.setdefault(row["client_id"], []).append(row["phone"])
@@ -218,6 +224,10 @@ class CatalogService:
                 row["model_label"] = labels["model_id"].get(
                     row["model_id"], "Модель не найдена"
                 )
+                if table == "Automobile":
+                    model = models.get(row["model_id"], {})
+                    row["brand"] = model.get("brand", "—")
+                    row["model_name"] = model.get("model_name", "—")
             if "article" in labels:
                 row["part_label"] = labels["article"].get(
                     row["article"], "Запчасть не найдена"
@@ -225,10 +235,10 @@ class CatalogService:
             if table == "Client":
                 row["phones"] = ", ".join(phones.get(row["client_id"], []))
         rows.sort(
-            key=lambda row: tuple(
-                str(row.get(name) or "").casefold() for name, _ in spec.columns
+            key=lambda row: (
+                tuple(str(row.get(name) or "").casefold() for name, _ in spec.columns)
+                + tuple(str(v) for v in row["_key"])
             )
-            + tuple(str(v) for v in row["_key"])
         )
         needle = search.strip().casefold()
         if needle:

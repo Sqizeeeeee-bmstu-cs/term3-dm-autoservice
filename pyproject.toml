@@ -6,11 +6,14 @@ build-backend = "setuptools.build_meta"
 name = "term3-dm-autoservice"
 version = "0.1.0"
 description = "Учебное настольное приложение автосервиса на Tkinter и SQLite"
-requires-python = ">=3.13"
-dependencies = ["SQLAlchemy>=2.0,<3"]
+requires-python = ">=3.12"
+dependencies = ["SQLAlchemy>=2.0,<3", "reportlab>=4,<5"]
 
 [project.optional-dependencies]
 dev = ["ruff>=0.9,<1"]
+
+[tool.setuptools.package-data]
+app = ["assets/*.ttf", "assets/*.txt"]
 
 [project.scripts]
 autoservice = "app.__main__:main"
@@ -19,7 +22,7 @@ autoservice = "app.__main__:main"
 include = ["app", "app.*"]
 
 [tool.ruff]
-target-version = "py313"
+target-version = "py312"
 line-length = 88
 include = ["app/**/*.py", "pyproject.toml"]
 force-exclude = true

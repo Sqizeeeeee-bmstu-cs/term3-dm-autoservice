@@ -19,68 +19,147 @@ class ExchangeScreen(ttk.Frame):
         self.rowconfigure(0, weight=1)
         scroll = ScrollableFrame(self)
         scroll.grid(row=0, column=0, sticky="nsew")
-        scroll.body.columnconfigure(0, weight=1)
-        scroll.body.columnconfigure(1, weight=1)
+        scroll.body.columnconfigure(0, weight=1, uniform="exchange")
+        scroll.body.columnconfigure(1, weight=1, uniform="exchange")
         self.inputs = {}
+        self.operation_messages = {}
         for index, (operation, title) in enumerate(
-            (("import", "Импорт"), ("export", "Экспорт"))
+            (("import", "Импорт данных"), ("export", "Экспорт данных"))
         ):
             card = Card(scroll.body, title)
             card.grid(
-                row=0, column=index, sticky="nsew", padx=(0, 12) if index == 0 else 0
+                row=0, column=index, sticky="new", padx=(0, 18) if index == 0 else 0
             )
             body = card.body
             variables = {
-                "table": tk.StringVar(value="Automobile"),
+                "table": tk.StringVar(
+                    value="Work_Order" if index == 0 else "Automobile"
+                ),
                 "fmt": tk.StringVar(value="csv"),
                 "delimiter": tk.StringVar(value="," if index == 0 else ";"),
                 "path": tk.StringVar(),
                 "legacy": tk.BooleanVar(value=index == 0),
             }
             self.inputs[operation] = variables
-            for row, key, label, values in (
-                (0, "table", "Таблица", tuple(REQUIRED_COLUMNS)),
-                (1, "fmt", "Формат", ("csv", "json")),
-                (2, "delimiter", "Разделитель CSV", (";", ",")),
-            ):
-                ttk.Label(body, text=label, style="Card.TLabel").grid(
-                    row=row * 2, column=0, sticky="w", pady=(0, 6)
-                )
-                ttk.Combobox(
-                    body,
-                    state="readonly",
-                    textvariable=variables[key],
-                    values=values,
-                    width=20,
-                ).grid(row=row * 2 + 1, column=0, sticky="ew", pady=(0, 12))
             ttk.Label(
                 body,
-                text="Входной файл" if index == 0 else "Файл назначения",
+                text="Загрузите исходный файл в базу приложения"
+                if index == 0
+                else "Сохраните таблицу или выбранный набор данных",
+                style="LoginHint.TLabel",
+            ).grid(row=0, column=0, sticky="w", pady=(0, 16))
+            ttk.Label(
+                body,
+                text="Файл данных" if index == 0 else "Источник",
                 style="Card.TLabel",
-            ).grid(row=6, column=0, sticky="w")
-            ttk.Entry(body, textvariable=variables["path"], width=22).grid(
-                row=7, column=0, sticky="ew", pady=8
+            ).grid(row=1, column=0, sticky="w", pady=(0, 6))
+            if index == 0:
+                button(body, "Выбрать файл…", lambda: self.choose("import")).grid(
+                    row=2, column=0, sticky="ew", pady=(0, 12)
+                )
+                ttk.Label(
+                    body,
+                    textvariable=variables["path"],
+                    style="LoginHint.TLabel",
+                    wraplength=420,
+                ).grid(row=3, column=0, sticky="ew", pady=(0, 8))
+            else:
+                source = ttk.Combobox(
+                    body,
+                    state="readonly",
+                    textvariable=variables["table"],
+                    values=tuple(REQUIRED_COLUMNS),
+                    width=25,
+                )
+                source.grid(row=2, column=0, sticky="ew", pady=(0, 12))
+            formats = ttk.Frame(body, style="CardBody.TFrame")
+            formats.grid(row=4, column=0, sticky="w", pady=(0, 16))
+            ttk.Label(formats, text="Формат", style="Card.TLabel").pack(
+                side="left", padx=(0, 8)
             )
-            button(body, "Выбрать файл…", lambda op=operation: self.choose(op)).grid(
-                row=8, column=0, sticky="w", pady=(0, 12)
+            for fmt in ("csv", "json"):
+                ttk.Radiobutton(
+                    formats,
+                    text=fmt.upper(),
+                    value=fmt,
+                    variable=variables["fmt"],
+                    style="Format.TRadiobutton",
+                    command=lambda op=operation: self.format_changed(op),
+                ).pack(side="left", padx=(0, 8))
+            if index == 1:
+                ttk.Label(body, text="Куда сохранить", style="Card.TLabel").grid(
+                    row=5, column=0, sticky="w", pady=(0, 6)
+                )
+                button(
+                    body, "Выбрать файл назначения…", lambda: self.choose("export")
+                ).grid(row=6, column=0, sticky="ew", pady=(0, 8))
+                ttk.Label(
+                    body,
+                    textvariable=variables["path"],
+                    style="LoginHint.TLabel",
+                    wraplength=420,
+                ).grid(row=7, column=0, sticky="ew", pady=(0, 12))
+            advanced = ttk.Frame(body, style="CardBody.TFrame")
+            advanced.grid(row=9, column=0, sticky="ew", pady=(0, 12))
+            advanced.columnconfigure(0, weight=1)
+            if index == 0:
+                ttk.Label(
+                    advanced, text="Таблица назначения", style="Card.TLabel"
+                ).grid(row=0, column=0, sticky="w", pady=(0, 6))
+                ttk.Combobox(
+                    advanced,
+                    state="readonly",
+                    textvariable=variables["table"],
+                    values=tuple(REQUIRED_COLUMNS),
+                ).grid(row=1, column=0, sticky="ew", pady=(0, 12))
+            ttk.Label(advanced, text="Разделитель CSV", style="Card.TLabel").grid(
+                row=2, column=0, sticky="w"
             )
+            ttk.Combobox(
+                advanced,
+                state="readonly",
+                textvariable=variables["delimiter"],
+                values=(";", ","),
+                width=5,
+            ).grid(row=3, column=0, sticky="w", pady=(6, 12))
             if index == 0:
                 ttk.Checkbutton(
-                    body,
+                    advanced,
                     text="Старый CSV: пустое поле = NULL",
                     variable=variables["legacy"],
-                ).grid(row=9, column=0, sticky="w", pady=(0, 12))
-                button(body, "Предпросмотр", self.preview).grid(
-                    row=10, column=0, sticky="w", pady=(0, 12)
-                )
+                ).grid(row=4, column=0, sticky="w")
+            advanced.grid_remove()
             button(
                 body,
+                "Параметры CSV и таблицы",
+                lambda panel=advanced: (
+                    panel.grid_remove() if panel.winfo_ismapped() else panel.grid()
+                ),
+            ).grid(row=8, column=0, sticky="w", pady=(0, 12))
+            actions = ttk.Frame(body, style="CardBody.TFrame")
+            actions.grid(row=10, column=0, sticky="w", pady=(0, 12))
+            button(
+                actions,
                 "Импортировать" if index == 0 else "Экспортировать",
                 lambda op=operation: self.execute(op),
                 primary=True,
-            ).grid(row=11, column=0, sticky="w")
+            ).pack(side="left", padx=(0, 8))
+            if index == 0:
+                button(actions, "Предпросмотр", self.preview).pack(side="left")
+            message = MessageBar(body)
+            message.grid(row=11, column=0, sticky="ew")
+            message.show(
+                "Выберите исходный файл"
+                if index == 0
+                else "Выберите источник и файл назначения"
+            )
+            self.operation_messages[operation] = message
         self.table = DataTable(scroll.body, [Column("result", "Предпросмотр", 200)])
-        self.table.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(16, 0))
+        ttk.Label(scroll.body, text="Предпросмотр", style="Section.TLabel").grid(
+            row=1, column=0, sticky="w", pady=(24, 12)
+        )
+        self.table.grid(row=2, column=0, columnspan=2, sticky="ew")
+        self.table.tree.configure(height=4)
         self.message = MessageBar(self)
         self.message.grid(row=1, column=0, sticky="ew", pady=12)
         self.message.show(
@@ -92,6 +171,20 @@ class ExchangeScreen(ttk.Frame):
             side="left", padx=(0, 8)
         )
         button(actions, "SQL-запрос", lambda: app.navigate("sql")).pack(side="left")
+
+    def format_changed(self, operation):
+        variables = self.inputs[operation]
+        if operation == "export" and variables["path"].get():
+            variables["path"].set(
+                str(
+                    Path(variables["path"].get()).with_suffix(
+                        "." + variables["fmt"].get()
+                    )
+                )
+            )
+        self.operation_messages[operation].show(
+            "Формат выбран: " + variables["fmt"].get().upper()
+        )
 
     def choose(self, operation):
         if self.app.jobs.busy:
@@ -114,6 +207,7 @@ class ExchangeScreen(ttk.Frame):
             )
         if name:
             variables["path"].set(name)
+            self.operation_messages[operation].show("Файл выбран · " + Path(name).name)
             if operation == "import":
                 suffix = Path(name).suffix.lower().lstrip(".")
                 if suffix in {"csv", "json"}:
@@ -192,6 +286,7 @@ class ExchangeScreen(ttk.Frame):
 
         def done(result, error):
             self.message.show(error or result, error=bool(error))
+            self.operation_messages[operation].show(error or result, error=bool(error))
             if operation == "import":
                 # Даже после прерывания импорт мог успеть завершить commit.
                 self.app.database.revision += 1

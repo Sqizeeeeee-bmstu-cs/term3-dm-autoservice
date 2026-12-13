@@ -24,7 +24,7 @@ class Shell(ttk.Frame):
             text="Автосервис",
             background=COLORS["text"],
             foreground="white",
-            font=parent.fonts["brand"],
+            font=parent.fonts["section"],
             anchor="w",
         ).grid(row=0, column=0, sticky="ew", padx=20, pady=(32, 12))
         self.identity = tk.Label(
@@ -41,7 +41,7 @@ class Shell(ttk.Frame):
         self.links.grid(row=2, column=0, sticky="ew", padx=16)
         self.logout_button = ttk.Button(
             self.sidebar,
-            text="Выйти из\nучётной записи",
+            text="Выход",
             command=logout,
             style="Nav.TButton",
             takefocus=True,
@@ -50,13 +50,15 @@ class Shell(ttk.Frame):
         self.main = ttk.Frame(self, padding=PADDING)
         self.main.grid(row=0, column=1, sticky="nsew")
         self.main.columnconfigure(0, weight=1)
-        self.main.rowconfigure(2, weight=1)
+        self.main.rowconfigure(3, weight=1)
+        self.kicker = ttk.Label(self.main, style="PageKicker.TLabel")
+        self.kicker.grid(row=0, column=0, sticky="w", pady=(0, 7))
         self.title = ttk.Label(self.main, style="Heading.TLabel")
-        self.title.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        self.title.grid(row=1, column=0, sticky="ew", pady=(0, 8))
         self.subtitle = ttk.Label(self.main, style="Muted.TLabel")
-        self.subtitle.grid(row=1, column=0, sticky="ew", pady=(0, 24))
+        self.subtitle.grid(row=2, column=0, sticky="ew", pady=(0, 22))
         self.content = ttk.Frame(self.main)
-        self.content.grid(row=2, column=0, sticky="nsew")
+        self.content.grid(row=3, column=0, sticky="nsew")
         self.content.columnconfigure(0, weight=1)
         self.content.rowconfigure(0, weight=1)
         self.main.bind("<Configure>", self._wrap)
@@ -77,7 +79,7 @@ class Shell(ttk.Frame):
             self.logout_button.grid_remove()
             return
         role = "Администратор" if session.role == "administrator" else "Мастер-механик"
-        self.identity.configure(text=f"{role}\n{session.employee_name}")
+        self.identity.configure(text=role)
         self.logout_button.grid()
         for route in role_routes(session.role):
             if route.key == "exchange":
@@ -89,12 +91,49 @@ class Shell(ttk.Frame):
                 style="Nav.TButton",
                 takefocus=True,
             )
-            link.pack(fill="x", pady=4)
+            link.pack(
+                fill="x",
+                pady=(0, 14) if route.key not in {"summary", "document"} else (12, 0),
+            )
             self.buttons[route.key] = link
 
     def set_heading(self, title: str, subtitle: str = "", *, active: str = ""):
+        captions = {
+            "orders": (
+                "ЗАКАЗ-НАРЯДЫ",
+                "Заказ-наряды",
+                "Текущая работа и история обслуживания автомобилей",
+            ),
+            "intake": (
+                "ЗАКАЗ-НАРЯДЫ",
+                title,
+                "Поля с * обязательны. Проверьте данные клиента и автомобиля перед созданием заказа.",
+            ),
+            "catalogs": (
+                "СПРАВОЧНИКИ",
+                title,
+                "Единые карточки клиентов, автомобилей и ресурсов сервиса",
+            ),
+            "sql": (
+                "РАБОТА С ДАННЫМИ",
+                title,
+                "Запросы выполняются к SQLite-базе приложения",
+            ),
+            "exchange": ("РАБОТА С ДАННЫМИ", title, "Форматы обмена: CSV и JSON"),
+            "summary": (
+                "",
+                "Загрузка мастеров",
+                "Администратор · контроль сроков и текущей работы сервиса",
+            ),
+        }
+        kicker, title, default_subtitle = captions.get(active, ("", title, ""))
+        self.kicker.configure(text=kicker)
+        if kicker:
+            self.kicker.grid()
+        else:
+            self.kicker.grid_remove()
         self.title.configure(text=title)
-        self.subtitle.configure(text=subtitle)
+        self.subtitle.configure(text=subtitle or default_subtitle)
         for key, link in self.buttons.items():
             selected = key == ("sql" if active == "exchange" else active)
             link.configure(style="ActiveNav.TButton" if selected else "Nav.TButton")

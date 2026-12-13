@@ -20,7 +20,8 @@ class ModalDialog(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self.cancel)
         self.bind("<Escape>", self.cancel)
         self.bind("<Return>", self._enter)
-        self.container = ttk.Frame(self, padding=24)
+        self.configure(background="white")
+        self.container = ttk.Frame(self, padding=28, style="CardBody.TFrame")
         self.container.pack(fill="both", expand=True)
 
     def _enter(self, event):
@@ -69,17 +70,24 @@ class ConfirmDialog(ModalDialog):
     def __init__(self, parent, title: str, message: str):
         super().__init__(parent, title)
         self.container.columnconfigure(0, weight=1)
-        ttk.Label(self.container, text=title, style="Section.TLabel").grid(
+        ttk.Label(self.container, text=title, style="CardTitle.TLabel").grid(
             row=0, column=0, sticky="w"
         )
-        ttk.Label(self.container, text=message, wraplength=400, justify="left").grid(
-            row=1, column=0, sticky="ew", pady=(12, 24)
-        )
-        actions = ttk.Frame(self.container)
-        actions.grid(row=2, column=0, sticky="e")
+        ttk.Label(
+            self.container,
+            text=message,
+            style="CardBodyText.TLabel",
+            wraplength=480,
+            justify="left",
+        ).grid(row=1, column=0, sticky="ew", pady=(12, 24))
+        actions = ttk.Frame(self.container, style="CardBody.TFrame")
+        actions.grid(row=2, column=0, sticky="ew")
+        actions.columnconfigure((0, 1), weight=1)
         cancel = button(actions, "Отмена", self.cancel)
-        cancel.pack(side="left", padx=(0, 8))
-        button(actions, "Подтвердить", self.accept, primary=True).pack(side="left")
+        cancel.grid(row=0, column=0, sticky="ew", padx=(0, 12))
+        button(actions, "Подтвердить", self.accept, primary=True).grid(
+            row=0, column=1, sticky="ew"
+        )
         self.initial_focus = cancel
 
     def accept(self):

@@ -3,8 +3,11 @@
 import tkinter as tk
 from tkinter import ttk
 
+from app.data.database import DatabaseError, identifier
+from app.services.auth import AuthError
 from app.services.sql import prepared_queries
-from app.ui.widgets.forms import MessageBar, button
+from app.ui.theme import COLORS
+from app.ui.widgets.forms import Card, MessageBar, button
 from app.ui.widgets.table import Column, DataTable
 
 
@@ -14,33 +17,66 @@ class SQLScreen(ttk.Frame):
         self.app = app
         self.columnconfigure(0, weight=1)
         self.rowconfigure(4, weight=1)
+        tabs = ttk.Frame(self)
+        tabs.grid(row=0, column=0, sticky="w", pady=(0, 16))
+        for title, route in (
+            ("SQL-запрос", "sql"),
+            ("Импорт", "exchange"),
+            ("Экспорт", "exchange"),
+        ):
+            button(
+                tabs, title, lambda key=route: app.navigate(key), primary=route == "sql"
+            ).pack(side="left", padx=(0, 8))
         toolbar = ttk.Frame(self)
-        toolbar.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        toolbar.grid(row=1, column=0, sticky="ew", pady=(0, 12))
+        toolbar.columnconfigure(0, weight=1)
         self.queries = prepared_queries(app.config_data.queries_file)
         self.selector = ttk.Combobox(
-            toolbar, state="readonly", values=[r[0] for r in self.queries], width=52
+            toolbar, state="readonly", values=[r[0] for r in self.queries], width=30
         )
-        self.selector.pack(side="left", padx=(0, 8))
-        button(toolbar, "Загрузить запрос", self.load).pack(side="left", padx=(0, 8))
-        button(toolbar, "Импорт / экспорт", lambda: app.navigate("exchange")).pack(
-            side="left"
+        self.selector.set("Выберите готовый запрос")
+        self.selector.grid(row=0, column=0, sticky="ew", padx=(0, 8))
+        button(toolbar, "Загрузить запрос", self.load).grid(row=0, column=1)
+        tables = ttk.Frame(toolbar)
+        tables.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(10, 0))
+        tables.columnconfigure(1, weight=1)
+        ttk.Label(tables, text="Таблицы БД", style="Muted.TLabel").grid(
+            row=0, column=0, padx=(0, 12)
         )
+        self.table_selector = ttk.Combobox(
+            tables, state="readonly", width=24, height=10, postcommand=self.refresh
+        )
+        self.table_selector.set("Выберите таблицу")
+        self.table_selector.grid(row=0, column=1, sticky="ew", padx=(0, 8))
+        button(tables, "Вставить имя", self.insert_table).grid(row=0, column=2)
+        card = Card(self, "SQL-запрос")
+        card.grid(row=2, column=0, sticky="ew")
         ttk.Label(
-            self,
-            text="Один SELECT/INSERT/UPDATE/DELETE, до 5 секунд и 1000 строк. DDL, PRAGMA и управление транзакциями недоступны.",
-            style="Muted.TLabel",
-            wraplength=700,
-        ).grid(row=1, column=0, sticky="w", pady=(0, 8))
+            card.body,
+            text=f"SQLite · база {app.database.path.name}",
+            style="LoginHint.TLabel",
+        ).grid(row=0, column=0, sticky="e", pady=(0, 6))
         self.editor = tk.Text(
-            self, height=9, wrap="none", font=app.fonts["mono"], undo=True
+            card.body,
+            height=7,
+            wrap="none",
+            font=app.fonts["mono"],
+            undo=True,
+            background=COLORS["surface"],
+            foreground=COLORS["text"],
+            insertbackground=COLORS["primary"],
+            relief="flat",
+            highlightthickness=0,
+            padx=0,
+            pady=4,
         )
-        self.editor.grid(row=2, column=0, sticky="ew")
+        self.editor.grid(row=1, column=0, sticky="ew")
         self.editor.insert(
             "1.0",
             getattr(
                 app,
                 "sql_text",
-                "SELECT order_number, status, start_date, malfunction\nFROM Work_Order\nORDER BY order_number LIMIT 10;",
+                "SELECT order_number, status, start_date, malfunction\nFROM Work_Order\nWHERE order_number IN (1, 2, 3)\nORDER BY order_number;",
             ),
         )
         actions = ttk.Frame(self)
@@ -54,6 +90,27 @@ class SQLScreen(ttk.Frame):
         self.message = MessageBar(self)
         self.message.grid(row=5, column=0, sticky="ew", pady=(12, 0))
         self.message.show(f"SQLite · {app.database.path.name}")
+        self.refresh()
+
+    def refresh(self):
+        try:
+            names = self.app.sql_service.table_names()
+            selected = self.table_selector.get()
+            self.table_selector.configure(values=names)
+            if selected not in names:
+                self.table_selector.set("Выберите таблицу")
+        except (AuthError, DatabaseError) as error:
+            self.message.show(str(error), error=True)
+
+    def insert_table(self):
+        if self.app.jobs.busy:
+            return
+        selected = self.table_selector.get()
+        if selected not in self.table_selector.cget("values"):
+            self.message.show("Выберите таблицу из списка.", error=True)
+            return
+        self.editor.insert("insert", identifier(selected))
+        self.editor.focus_set()
 
     def load(self):
         if self.app.jobs.busy:
@@ -72,7 +129,13 @@ class SQLScreen(ttk.Frame):
 
     def execute(self):
         sql = self.editor.get("1.0", "end-1c")
-        work = self.app.sql_service.prepare(sql)
+        if self.app.jobs.busy:
+            return
+        try:
+            work = self.app.sql_service.prepare(sql)
+        except (ValueError, AuthError, DatabaseError) as error:
+            self.message.show(str(error), error=True)
+            return
         self.run_button.state(["disabled"])
         self.message.show("Выполняется…")
 

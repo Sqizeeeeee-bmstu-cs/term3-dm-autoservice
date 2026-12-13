@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from tkinter import ttk
 
+from app.ui.widgets.scroll import AutoScrollbar
+
 
 @dataclass(frozen=True)
 class Column:
@@ -13,22 +15,34 @@ class Column:
 
 
 class DataTable(ttk.Frame):
-    def __init__(self, parent, columns: list[Column], *, on_open=None):
+    def __init__(
+        self, parent, columns: list[Column], *, on_open=None, fit_columns=False
+    ):
         super().__init__(parent)
+        self.fit_columns = fit_columns
         self.columnconfigure(0, weight=1)
         self.rowconfigure(0, weight=1)
         self.tree = ttk.Treeview(self, show="headings", selectmode="browse", height=8)
+        self.tree.tag_configure("alternate", background="#FAFCFA")
         self.tree.grid(row=0, column=0, sticky="nsew")
-        vertical = ttk.Scrollbar(self, orient="vertical", command=self.tree.yview)
-        horizontal = ttk.Scrollbar(self, orient="horizontal", command=self.tree.xview)
+        vertical = AutoScrollbar(self, orient="vertical", command=self.tree.yview)
         vertical.grid(row=0, column=1, sticky="ns")
-        horizontal.grid(row=1, column=0, sticky="ew")
-        self.tree.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
+        self.horizontal = None
+        self.tree.configure(yscrollcommand=vertical.set)
+        if not fit_columns:
+            self.horizontal = AutoScrollbar(
+                self, orient="horizontal", command=self.tree.xview
+            )
+            self.horizontal.grid(row=1, column=0, sticky="ew")
+            self.tree.configure(xscrollcommand=self.horizontal.set)
         self.status = ttk.Label(self, style="Muted.TLabel")
         self.status.grid(row=2, column=0, sticky="w", pady=(8, 0))
         self._keys = {}
         self._rows = {}
         self.set_columns(columns)
+        if fit_columns:
+            self.tree.bind("<Configure>", self._fit_columns)
+            self.tree.bind("<ButtonPress-1>", self._keep_fitted)
         if on_open is not None:
 
             def open_selected(_event):
@@ -56,10 +70,40 @@ class DataTable(ttk.Frame):
             self.tree.column(
                 column.name,
                 width=column.width,
-                minwidth=max(80, column.width),
+                minwidth=min(column.width, 90),
                 stretch=column.stretch,
                 anchor="w",
             )
+        if self.fit_columns:
+            self._fit_columns()
+
+    def _keep_fitted(self, event):
+        if self.tree.identify_region(event.x, event.y) == "separator":
+            return "break"
+        return None
+
+    def _fit_columns(self, _event=None):
+        available = self.tree.winfo_width() - 6
+        if available < len(self.columns) or not self.columns:
+            return
+        fixed = sum(c.width for c in self.columns if not c.stretch)
+        flexible = sum(c.width for c in self.columns if c.stretch)
+        if fixed >= available or not flexible:
+            widths = [
+                max(1, available * c.width // sum(c.width for c in self.columns))
+                for c in self.columns
+            ]
+        else:
+            widths = [
+                max(1, (available - fixed) * c.width // flexible)
+                if c.stretch
+                else c.width
+                for c in self.columns
+            ]
+        widths[-1] += available - sum(widths)
+        for column, width in zip(self.columns, widths, strict=True):
+            self.tree.column(column.name, width=width, minwidth=1, stretch=False)
+        self.tree.xview_moveto(0)
 
     def selected_key(self):
         selection = self.tree.selection()
@@ -101,7 +145,13 @@ class DataTable(ttk.Frame):
         self._rows.clear()
         for index, (identity, row, values) in enumerate(prepared):
             item = str(index)
-            self.tree.insert("", "end", iid=item, values=values)
+            self.tree.insert(
+                "",
+                "end",
+                iid=item,
+                values=values,
+                tags=("alternate",) if index % 2 else (),
+            )
             self._keys[item] = identity
             self._rows[item] = row
             if selected is not None and identity == selected:

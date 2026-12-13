@@ -11,11 +11,11 @@ class WorkspaceService:
         self._repository = repository
         self.auth = auth
 
-    def orders(self, *, status=None, search="", newest_first=True):
+    def orders(self, *, status=None, search="", newest_first=True, master_id=None):
         session = self.auth.session
         # Выборка мастера ограничивается до передачи данных интерфейсу.
         return self._repository.orders(
-            master_id=session.employee_id if session.role == "master" else None,
+            master_id=session.employee_id if session.role == "master" else master_id,
             status=status,
             search=search,
             newest_first=newest_first,

@@ -6,6 +6,17 @@ from tkinter import ttk
 from app.ui.theme import COLORS
 
 
+class AutoScrollbar(ttk.Scrollbar):
+    """Показывать полосу только когда содержимое действительно не помещается."""
+
+    def set(self, first, last):
+        if float(first) <= 0 and float(last) >= 1:
+            self.grid_remove()
+        else:
+            self.grid()
+        super().set(first, last)
+
+
 class ScrollableFrame(ttk.Frame):
     def __init__(self, parent):
         super().__init__(parent)
@@ -15,11 +26,11 @@ class ScrollableFrame(ttk.Frame):
             self, highlightthickness=0, background=COLORS["background"]
         )
         self.canvas.grid(row=0, column=0, sticky="nsew")
-        self.vertical = ttk.Scrollbar(
+        self.vertical = AutoScrollbar(
             self, orient="vertical", command=self.canvas.yview
         )
         self.vertical.grid(row=0, column=1, sticky="ns")
-        self.horizontal = ttk.Scrollbar(
+        self.horizontal = AutoScrollbar(
             self, orient="horizontal", command=self.canvas.xview
         )
         self.horizontal.grid(row=1, column=0, sticky="ew")
@@ -46,12 +57,14 @@ class ScrollableFrame(ttk.Frame):
     def _resize(self, _event):
         self.canvas.itemconfigure(
             self._window,
-            width=max(self.canvas.winfo_width(), self.body.winfo_reqwidth()),
+            width=max(1, self.canvas.winfo_width()),
         )
         self.canvas.configure(scrollregion=self.canvas.bbox("all"))
 
     def _wheel(self, event):
-        if not str(event.widget).startswith(str(self) + "."):
+        if event.widget.winfo_toplevel() != self._toplevel_window or not str(
+            event.widget
+        ).startswith(str(self) + "."):
             return None
         # Оставить собственную прокрутку таблицам, спискам и многострочному тексту.
         if event.widget.winfo_class() in {"Treeview", "Text", "Listbox", "TCombobox"}:
@@ -69,7 +82,9 @@ class ScrollableFrame(ttk.Frame):
         return "break"
 
     def _focus(self, event):
-        if not str(event.widget).startswith(str(self.body) + "."):
+        if event.widget.winfo_toplevel() != self._toplevel_window or not str(
+            event.widget
+        ).startswith(str(self.body) + "."):
             return
         top = event.widget.winfo_rooty() - self.body.winfo_rooty()
         bottom = top + event.widget.winfo_height()

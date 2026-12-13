@@ -60,6 +60,15 @@ class SQLService:
         path = self.database.path
         return lambda cancel: execute_sql(path, sql, cancel)
 
+    def table_names(self):
+        self.auth.require("sql.execute")
+        return tuple(
+            row["name"]
+            for row in self.database.query(
+                "SELECT name FROM sqlite_schema WHERE type='table' AND substr(name, 1, 7) <> 'sqlite_' ORDER BY name COLLATE NOCASE"
+            )
+        )
+
 
 def execute_sql(path, sql, cancel, *, seconds=5, row_limit=1000):
     if not sql.strip():

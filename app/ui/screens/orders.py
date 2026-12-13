@@ -7,7 +7,7 @@ from tkinter import ttk
 from app.data.database import DatabaseError
 from app.services.auth import AuthError
 from app.services.dates import to_display
-from app.ui.widgets.forms import MessageBar, button
+from app.ui.widgets.forms import ChoiceField, MessageBar, button
 from app.ui.widgets.table import Column, DataTable
 
 STATUSES = ("Все статусы", "в работе", "ожидает запчасти", "готов", "выдан", "отменён")
@@ -18,6 +18,7 @@ class JournalState:
     search: str = ""
     status: str = "Все статусы"
     newest_first: bool = True
+    master_id: int | None = None
 
 
 class OrdersScreen(ttk.Frame):
@@ -33,7 +34,13 @@ class OrdersScreen(ttk.Frame):
         self._first_refresh = True
         self._notice = ""
         self.columnconfigure(0, weight=1)
-        self.rowconfigure(2, weight=1)
+        self.rowconfigure(4, weight=1)
+        if master:
+            self.app.shell.set_heading(
+                "Мои задания",
+                f"Мастер · {application.auth.session.employee_name}",
+                active="tasks",
+            )
         toolbar = ttk.Frame(self)
         toolbar.grid(row=0, column=0, sticky="ew", pady=(0, 16))
         toolbar.columnconfigure(0, weight=1)
@@ -58,35 +65,85 @@ class OrdersScreen(ttk.Frame):
                 lambda: self.app.navigate("intake"),
                 primary=True,
             ).grid(row=0, column=2)
-        ttk.Label(
+        self.placeholder = ttk.Label(
             toolbar,
-            text="Поиск по номеру, автомобилю, госномеру или клиенту",
-            style="Muted.TLabel",
-        ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(6, 0))
+            text="Номер заказа или госномер"
+            if master
+            else "Поиск по номеру, автомобилю или клиенту",
+            style="SearchPlaceholder.TLabel",
+            cursor="xterm",
+        )
+        self.placeholder.grid(row=0, column=0, sticky="w", padx=12)
+        self.placeholder.bind("<Button-1>", lambda _event: search.focus_set())
+
+        def placeholder(_event=None, *_args):
+            if self.search.get() or self.focus_get() == search:
+                self.placeholder.grid_remove()
+            else:
+                self.placeholder.grid()
+
+        self._placeholder_trace = self.search.trace_add("write", placeholder)
+        search.bind("<FocusIn>", placeholder)
+        search.bind("<FocusOut>", placeholder)
+        filters = ttk.Frame(self)
+        filters.grid(row=1, column=0, sticky="ew", pady=(0, 20))
+        self.master_filter = None
+        if not master:
+            self.master_filter = ChoiceField(
+                filters,
+                "Мастер-механик",
+                [(None, "Все мастера")]
+                + [
+                    (r["master_id"], f"{r['last_name']} {r['first_name']}")
+                    for r in self.app.workspace.records("Master")
+                ],
+            )
+            self.master_filter.set(self.journal_state.master_id)
+            self.master_filter.grid(row=0, column=0, sticky="w", padx=(0, 12))
+            self.master_filter.combo.bind(
+                "<<ComboboxSelected>>", lambda _event: self.refresh()
+            )
+        button(filters, "Сбросить условия", self.reset_filters).grid(
+            row=0, column=1, sticky="s"
+        )
         self.message = MessageBar(self)
-        self.message.grid(row=1, column=0, sticky="ew", pady=(0, 12))
+        self.message.grid(row=2, column=0, sticky="ew", pady=(0, 12))
         self.message.grid_remove()
         self.table = DataTable(
             self,
             [
-                Column("order_number", "№", 85, False),
+                Column("order_number", "№", 70, False),
                 Column("automobile", "Автомобиль", 180),
-                Column("gos_number", "Госномер", 130),
-                Column("client_name", "Клиент", 180),
-                Column("status", "Статус", 160),
-                Column("start_date", "Дата приёма", 130),
-                Column("master_name", "Мастер", 180),
+                Column("gos_number", "Госномер", 120),
+                *(
+                    [
+                        Column("malfunction", "Неисправность", 400),
+                        Column("status", "Статус", 190),
+                    ]
+                    if master
+                    else [
+                        Column("client_name", "Клиент", 190),
+                        Column("status", "Статус", 170),
+                        Column("start_date", "Дата приёма", 140),
+                        Column("master_name", "Мастер", 250),
+                    ]
+                ),
             ],
             on_open=self.open_order,
+            fit_columns=True,
         )
-        self.table.grid(row=2, column=0, sticky="nsew")
+        self.table.grid(row=3, column=0, sticky="ew")
+        self.table.tree.configure(height=5)
+        if not master:
+            self.table.tree.heading(
+                "start_date", text="Дата приёма ↕", command=self.toggle_sort
+            )
         actions = ttk.Frame(self)
-        actions.grid(row=3, column=0, sticky="ew", pady=(16, 0))
-        self.sort_button = button(actions, "", self.toggle_sort)
+        actions.grid(row=4, column=0, sticky="new", pady=(16, 0))
+        self.sort_button = button(actions, "", self.toggle_sort, primary=True)
         self.sort_button.grid(row=0, column=0, padx=(0, 8))
-        button(actions, "Сбросить фильтры", self.reset_filters).grid(
-            row=0, column=1, padx=(0, 8)
-        )
+        if master:
+            self.sort_button.grid_remove()
         button(actions, "Обновить", self.refresh).grid(row=0, column=2)
         self.open_button = button(
             actions, "Открыть заказ", self.open_order, primary=True
@@ -108,6 +165,8 @@ class OrdersScreen(ttk.Frame):
             self._pending = None
         self.journal_state.search = self.search.get()
         self.journal_state.status = self.status.get()
+        if self.master_filter:
+            self.journal_state.master_id = self.master_filter.get()
         try:
             if not self.master_mode:
                 self.app.auth.require("orders.read")
@@ -117,6 +176,7 @@ class OrdersScreen(ttk.Frame):
                 if self.journal_state.status == STATUSES[0]
                 else self.journal_state.status,
                 newest_first=self.journal_state.newest_first,
+                master_id=self.journal_state.master_id,
             )
             total = self.app.workspace.order_count()
         except (AuthError, DatabaseError) as error:
@@ -154,6 +214,10 @@ class OrdersScreen(ttk.Frame):
         key = self.table.selected_key()
         self.app.context.selected_order = key
         self.open_button.state(["disabled"] if key is None else ["!disabled"])
+        self.open_button.configure(
+            text=("Открыть задание" if self.master_mode else "Открыть заказ")
+            + (f" № {key}" if key is not None else "")
+        )
 
     def toggle_sort(self):
         self.journal_state.newest_first = not self.journal_state.newest_first
@@ -162,6 +226,9 @@ class OrdersScreen(ttk.Frame):
     def reset_filters(self):
         self.search.set("")
         self.status.set(STATUSES[0])
+        if self.master_filter:
+            self.master_filter.set(None)
+            self.journal_state.master_id = None
         self.refresh()
 
     def open_order(self, number=None):
@@ -177,5 +244,6 @@ class OrdersScreen(ttk.Frame):
     def _cleanup(self, event):
         if event.widget == self:
             self.search.trace_remove("write", self._search_trace)
+            self.search.trace_remove("write", self._placeholder_trace)
             if self._pending is not None:
                 self.after_cancel(self._pending)

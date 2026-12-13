@@ -23,7 +23,6 @@ class LoginScreen(ttk.Frame):
         left = tk.Frame(self, background=COLORS["text"])
         left.grid(row=0, column=0, sticky="nsew")
         left.columnconfigure(0, weight=1)
-        left.rowconfigure(1, weight=1)
         brand = tk.Label(
             left,
             text="АВТОСЕРВИС\nУчёт и ремонт",
@@ -33,9 +32,9 @@ class LoginScreen(ttk.Frame):
             foreground="white",
             font=application.fonts["body"],
         )
-        brand.grid(row=0, column=0, sticky="ew", padx=32, pady=40)
+        brand.grid(row=0, column=0, sticky="ew", padx=48, pady=(52, 0))
         introduction = tk.Frame(left, background=COLORS["text"])
-        introduction.grid(row=1, column=0, sticky="ew", padx=32)
+        introduction.place(relx=0, rely=0.354, x=48, relwidth=1, width=-80)
         introduction.columnconfigure(0, weight=1)
         title = tk.Label(
             introduction,
@@ -49,7 +48,7 @@ class LoginScreen(ttk.Frame):
         title.grid(row=0, column=0, sticky="ew", pady=(0, 24))
         captions = tk.Label(
             introduction,
-            text="ЗАКАЗ-НАРЯДЫ\n\nСПРАВОЧНИКИ\n\nРАБОТА С ДАННЫМИ",
+            text="ЗАКАЗ-НАРЯДЫ\n\nСПРАВОЧНИКИ\n\nРАБОТА С ДАННЫМИ\nЛокальная база SQLite",
             anchor="w",
             justify="left",
             background=COLORS["text"],
@@ -57,14 +56,6 @@ class LoginScreen(ttk.Frame):
             font=application.fonts["small"],
         )
         captions.grid(row=1, column=0, sticky="ew")
-        tk.Label(
-            left,
-            text="Локальная база SQLite",
-            background=COLORS["text"],
-            foreground="white",
-            anchor="w",
-            font=application.fonts["small"],
-        ).grid(row=2, column=0, sticky="ew", padx=32, pady=40)
         left.bind(
             "<Configure>",
             lambda event: title.configure(wraplength=max(100, event.width - 64)),
@@ -79,8 +70,8 @@ class LoginScreen(ttk.Frame):
             background=COLORS["background"],
             fill=COLORS["surface"],
             border=COLORS["border"],
-            radius=14,
-            padding=32,
+            radius=10,
+            padding=36,
         )
         surface.grid(row=1, column=0, sticky="ew", padx=32, pady=24)
         card = surface.body
@@ -108,8 +99,8 @@ class LoginScreen(ttk.Frame):
         footer.grid(row=6, column=0, sticky="ew", pady=(20, 0))
 
         def resize(event):
-            surface.grid_configure(padx=max(16, (event.width - 480) // 2))
-            width = max(120, min(480, event.width - 32) - 64)
+            surface.grid_configure(padx=max(16, (event.width - 440) // 2))
+            width = max(120, min(440, event.width - 32) - 72)
             heading.configure(wraplength=width)
             footer.configure(wraplength=width)
 
@@ -117,8 +108,20 @@ class LoginScreen(ttk.Frame):
         for field in (self.login, self.password):
             field.entry.bind("<Return>", self.submit)
             field.entry.bind("<Escape>", self.clear_password)
+            target = self.password if field is self.login else self.login
+            for key in ("Up", "Down"):
+                field.entry.bind(
+                    f"<{key}>",
+                    lambda _event, destination=target: self._move_to(destination),
+                )
         self.password.toggle.bind("<Return>", self._toggle_password)
         self._focus_job = self.after_idle(self._focus_login)
+
+    def _move_to(self, field):
+        if not self._busy:
+            field.focus_input()
+            field.entry.icursor("end")
+        return "break"
 
     def _focus_login(self):
         self._focus_job = None

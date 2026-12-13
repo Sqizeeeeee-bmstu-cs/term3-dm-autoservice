@@ -21,6 +21,7 @@ ADMIN_ACTIONS = frozenset(
         "orders.read",
         "orders.create",
         "orders.assign",
+        "orders.schedule",
         "orders.issue",
         "catalog.read",
         "catalog.write",
@@ -30,9 +31,11 @@ ADMIN_ACTIONS = frozenset(
     }
 )
 MASTER_ACTIONS = frozenset(
-    {"orders.read", "repair.status", "repair.parts", "catalog.read"}
+    {"orders.read", "orders.schedule", "repair.status", "repair.parts", "catalog.read"}
 )
-ORDER_ACTIONS = frozenset({"orders.read", "repair.status", "repair.parts"})
+ORDER_ACTIONS = frozenset(
+    {"orders.read", "orders.schedule", "repair.status", "repair.parts"}
+)
 
 
 class AuthError(Exception):

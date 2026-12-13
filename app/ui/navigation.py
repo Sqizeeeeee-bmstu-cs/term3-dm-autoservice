@@ -26,6 +26,8 @@ ROUTES = {
         Route("catalogs", "Справочники", ("administrator",), "catalog.read"),
         Route("sql", "SQL-запрос", ("administrator",), "sql.execute"),
         Route("exchange", "Импорт и экспорт", ("administrator",), "data.import"),
+        Route("summary", "Сводка", ("administrator",), "orders.read"),
+        Route("document", "Документы", ("administrator",), "orders.read"),
     )
 }
 

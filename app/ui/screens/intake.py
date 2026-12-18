@@ -1,6 +1,7 @@
 """Приёмка: черновик в памяти и единое сохранение через IntakeService."""
 
 import tkinter as tk
+from collections import Counter
 from decimal import Decimal
 from tkinter import ttk
 
@@ -22,6 +23,104 @@ def full_name(row):
     return " ".join(
         str(row.get(k) or "") for k in ("last_name", "first_name", "middle_name")
     ).strip()
+
+
+class ClientSearch(ttk.Frame):
+    def __init__(self, parent, on_change):
+        super().__init__(parent, style="CardBody.TFrame")
+        self.columnconfigure(0, weight=1)
+        self.on_change = on_change
+        self.choices = {}
+        self.matches = []
+        self.selected = None
+        self.field = Field(self, "Клиент * · введите имя или фамилию")
+        self.field.grid(row=0, column=0, sticky="ew")
+        self.suggestions = tk.Listbox(self, height=5, exportselection=False)
+        self.suggestions.grid(row=1, column=0, sticky="ew")
+        self.empty = ttk.Label(
+            self,
+            text="Клиент не найден. Нажмите «+ Клиент», чтобы создать карточку.",
+            style="CardBodyText.TLabel",
+        )
+        self.empty.grid(row=2, column=0, sticky="w")
+        self._hide_suggestions()
+        self.field.entry.bind("<Down>", self._focus_suggestions)
+        self.field.entry.bind("<Return>", self._accept)
+        self.suggestions.bind("<Return>", self._accept)
+        self.suggestions.bind("<ButtonRelease-1>", self._accept)
+        for widget in (self.field.entry, self.suggestions):
+            widget.bind("<Escape>", self._dismiss)
+        self.field.value.trace_add("write", self._filter)
+
+    def get(self):
+        return self.selected
+
+    def set_choices(self, rows, selected):
+        names = [(row["client_id"], full_name(row)) for row in rows]
+        counts = Counter(name for _, name in names)
+        self.choices = {
+            key: f"{name} · № {key}" if counts[name] > 1 else name
+            for key, name in names
+        }
+        if selected in self.choices:
+            self._select(selected)
+        else:
+            self._filter()
+
+    def _hide_suggestions(self):
+        self.matches = []
+        self.suggestions.grid_remove()
+        self.empty.grid_remove()
+
+    def _filter(self, *_args):
+        text = self.field.value.get()
+        self._hide_suggestions()
+        if self.selected is not None:
+            if text == self.choices.get(self.selected):
+                return
+            self.selected = None
+            self.on_change()
+        words = text.casefold().replace("ё", "е").split()
+        if not words:
+            return
+        self.matches = [
+            key
+            for key, name in self.choices.items()
+            if all(word in name.casefold().replace("ё", "е") for word in words)
+        ]
+        if not self.matches:
+            self.empty.grid()
+            return
+        self.suggestions.delete(0, "end")
+        for key in self.matches:
+            self.suggestions.insert("end", self.choices[key])
+        self.suggestions.configure(height=min(5, len(self.matches)))
+        self.suggestions.grid()
+
+    def _focus_suggestions(self, _event):
+        if self.matches:
+            self.suggestions.selection_set(0)
+            self.suggestions.activate(0)
+            self.suggestions.focus_set()
+        return "break"
+
+    def _select(self, key):
+        self.selected = key
+        self.field.value.set(self.choices[key])
+
+    def _accept(self, event):
+        if self.matches:
+            selection = self.suggestions.curselection()
+            if event.widget is self.field.entry or selection:
+                self._select(self.matches[selection[0] if selection else 0])
+                self.on_change()
+                self.field.focus_input()
+        return "break"
+
+    def _dismiss(self, _event):
+        self._hide_suggestions()
+        self.field.focus_input()
+        return "break"
 
 
 class IntakeScreen(ttk.Frame):
@@ -58,16 +157,22 @@ class IntakeScreen(ttk.Frame):
         for body in (client, car, repair):
             for col in range(4):
                 body.columnconfigure(col, weight=1, uniform="fields")
-        self.client = ChoiceField(client, "Клиент *")
-        self.client.grid(row=0, column=0, sticky="ew", padx=(0, 12))
-        self.phones = self.readonly(client, "Телефон", 0, 1)
+        self.client = ClientSearch(client, self._client_changed)
+        self.client.grid(row=0, column=0, columnspan=4, sticky="ew")
+        self.phones = self.readonly(client, "Телефон", 1, 0, "—")
+        self.phones.grid_configure(sticky="new")
+        self.phones.entry.configure(width=1)
+        self.additional_phones = ttk.Frame(self.phones, style="CardBody.TFrame")
+        self.additional_phones.columnconfigure(0, weight=1)
+        self.additional_phones.grid(row=3, column=0, sticky="ew")
         self.administrator = self.readonly(
-            client, "Принял заказ", 0, 2, session.employee_name
+            client, "Принял заказ", 1, 1, session.employee_name
         )
+        self.administrator.grid_configure(sticky="new")
         self.start = Field(
             client, "Дата приёма * · ДД.ММ.ГГГГ", value=self.draft.start_date
         )
-        self.start.grid(row=0, column=3, sticky="ew")
+        self.start.grid(row=1, column=2, columnspan=2, sticky="new", pady=(12, 0))
         client_actions = ttk.Frame(self.card_panels[0].header, style="CardBody.TFrame")
         client_actions.pack(side="right")
         button(client_actions, "+ Клиент", lambda: self.new_record("Client")).pack(
@@ -173,7 +278,6 @@ class IntakeScreen(ttk.Frame):
         self.save_button.pack(side="left", padx=(0, 8))
         button(footer, "Отмена", self.cancel).pack(side="left", padx=(0, 8))
         button(footer, "Обновить справочники", self.refresh).pack(side="left")
-        self.client.combo.bind("<<ComboboxSelected>>", self._client_changed)
         self.car.combo.bind("<<ComboboxSelected>>", self._car_changed)
         self.master_field.combo.bind("<<ComboboxSelected>>", lambda _event: self.sync())
         self._traces = [
@@ -224,16 +328,20 @@ class IntakeScreen(ttk.Frame):
         )
         self.car.set(self.draft.vin)
         self.draft.vin = self.car.get()
-        client = next(
-            (
-                r
-                for r in self.lookups.get("clients", [])
-                if r["client_id"] == self.draft.client_id
-            ),
-            {},
-        )
-        self.phones.value.set(client.get("phones") or "—")
+        self._show_phones()
         self._car_changed()
+
+    def _show_phones(self):
+        phones = self.lookups.get("client_phones", {}).get(self.draft.client_id, ())
+        self.phones.label.configure(text="Телефоны" if len(phones) > 1 else "Телефон")
+        self.phones.value.set(phones[0] if phones else "—")
+        for entry in self.additional_phones.winfo_children():
+            entry.destroy()
+        for row, phone in enumerate(phones[1:]):
+            entry = ttk.Entry(self.additional_phones, width=1)
+            entry.insert(0, phone)
+            entry.state(["readonly"])
+            entry.grid(row=row, column=0, sticky="ew", pady=(6, 0))
 
     def _car_changed(self, _event=None):
         self.draft.vin = self.car.get()
@@ -253,10 +361,7 @@ class IntakeScreen(ttk.Frame):
     def refresh(self):
         try:
             self.lookups = self.app.intake.lookups()
-            self.client.set_choices(
-                (r["client_id"], full_name(r)) for r in self.lookups["clients"]
-            )
-            self.client.set(self.draft.client_id)
+            self.client.set_choices(self.lookups["clients"], self.draft.client_id)
             self.draft.client_id = self.client.get()
             self.master_field.set_choices(
                 (r["master_id"], full_name(r)) for r in self.lookups["masters"]

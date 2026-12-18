@@ -13,22 +13,17 @@ from app.data.database import Database, DatabaseError
 from app.data.repository import Repository
 from app.services.auth import ADMIN_ACTIONS, MASTER_ACTIONS, AuthError, AuthService
 from app.services.catalogs import CatalogService
-from app.services.exchange import ExchangeService
 from app.services.intake import IntakeService
 from app.services.orders import OrderService
 from app.services.reports import ReportService
-from app.services.sql import SQLService
 from app.services.workspace import WorkspaceService
-from app.ui.jobs import Jobs
 from app.ui.navigation import ROUTES, NavigationContext
 from app.ui.screens.catalogs import CatalogsScreen
-from app.ui.screens.exchange import ExchangeScreen
 from app.ui.screens.intake import IntakeScreen
 from app.ui.screens.login import LoginScreen
 from app.ui.screens.order import OrderScreen
 from app.ui.screens.orders import OrdersScreen
 from app.ui.screens.reports import DocumentScreen, SummaryScreen
-from app.ui.screens.sql import SQLScreen
 from app.ui.shell import Shell
 from app.ui.theme import apply_theme
 from app.ui.widgets.forms import button
@@ -51,12 +46,8 @@ class Application(tk.Tk):
         self.intake = IntakeService(self.database, self.auth)
         self.context = NavigationContext()
         self.order_service = OrderService(self.database, self.auth)
-        self.sql_service = SQLService(self.database, self.auth)
-        self.exchange_service = ExchangeService(self.database, self.auth)
-        self.jobs = Jobs(self)
         self.on_close(self.database.close)
         self.on_close(self.auth.logout)
-        self.on_close(self.jobs.close)
         self._displayed_revision = self.database.revision
         self.screen_factories: dict[str, Callable[[tk.Misc], ttk.Frame]] = {}
         self.register_screen("orders", lambda parent: OrdersScreen(parent, self))
@@ -71,8 +62,6 @@ class Application(tk.Tk):
             "repair", lambda parent: OrderScreen(parent, self, "repair")
         )
         self.register_screen("parts", lambda parent: OrderScreen(parent, self, "parts"))
-        self.register_screen("sql", lambda parent: SQLScreen(parent, self))
-        self.register_screen("exchange", lambda parent: ExchangeScreen(parent, self))
         self.register_screen("summary", lambda parent: SummaryScreen(parent, self))
         self.register_screen("document", lambda parent: DocumentScreen(parent, self))
         self.current_screen: ttk.Frame | None = None
@@ -162,12 +151,10 @@ class Application(tk.Tk):
         self.navigate("orders" if session.role == "administrator" else "tasks")
 
     def logout(self) -> None:
-        if self._busy_guard():
-            return
         self.auth.logout()
         self._logged_in = False
         self.context.reset()
-        for name in ("journal_state", "tasks_state", "sql_text"):
+        for name in ("journal_state", "tasks_state"):
             if hasattr(self, name):
                 delattr(self, name)
         self.shell.set_session(None)
@@ -175,8 +162,6 @@ class Application(tk.Tk):
         self.show_login()
 
     def navigate(self, key: str, *, order_number: int | None = None) -> None:
-        if self._busy_guard():
-            return
         route = ROUTES.get(key)
         if route is None:
             raise ValueError(f"Неизвестный маршрут: {key}")
@@ -238,14 +223,12 @@ class Application(tk.Tk):
                 pass
         for title, entries in (
             (
-                "Данные",
+                "Заказы и справочники",
                 (
                     ("Справочники", "catalogs", "catalog.write"),
                     ("Новый заказ", "intake", "orders.create"),
                 ),
             ),
-            ("Запросы", (("SQL-запрос", "sql", "sql.execute"),)),
-            ("Обмен", (("Импорт и экспорт", "exchange", "data.import"),)),
         ):
             submenu = tk.Menu(menu, tearoff=False)
             for label, route, permission in entries:
@@ -261,12 +244,10 @@ class Application(tk.Tk):
             previous.destroy()
 
     def connect_database(self) -> None:
-        if self._busy_guard():
-            return
         self.auth.logout()
         self._logged_in = False
         self.context.reset()
-        for name in ("journal_state", "tasks_state", "sql_text"):
+        for name in ("journal_state", "tasks_state"):
             if hasattr(self, name):
                 delattr(self, name)
         self.shell.set_session(None)
@@ -284,8 +265,6 @@ class Application(tk.Tk):
         self.event_generate("<<DatabaseChanged>>", when="tail")
 
     def choose_database(self) -> None:
-        if self._busy_guard():
-            return
         filename = filedialog.askopenfilename(
             parent=self,
             title="Выберите базу автосервиса",
@@ -302,8 +281,6 @@ class Application(tk.Tk):
             refresh()
 
     def _database_changed(self, _event) -> None:
-        if self.jobs.busy:
-            return
         if self._logged_in:
             try:
                 _ = self.auth.session
@@ -323,16 +300,10 @@ class Application(tk.Tk):
     def _watch_database(self) -> None:
         if self._closing:
             return
-        if not self.jobs.busy and self._displayed_revision != self.database.revision:
+        if self._displayed_revision != self.database.revision:
             self._displayed_revision = self.database.revision
             self.event_generate("<<DatabaseChanged>>", when="tail")
         self.after(500, self._watch_database)
-
-    def _busy_guard(self):
-        if self.jobs.busy:
-            self.bell()
-            return True
-        return False
 
     def on_close(self, callback: Callable[[], None]) -> None:
         self._close_callbacks.append(callback)

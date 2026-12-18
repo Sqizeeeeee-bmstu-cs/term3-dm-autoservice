@@ -82,11 +82,9 @@ class Shell(ttk.Frame):
         self.identity.configure(text=role)
         self.logout_button.grid()
         for route in role_routes(session.role):
-            if route.key == "exchange":
-                continue  # Общий пункт «Работа с данными» для SQL и обмена.
             link = ttk.Button(
                 self.links,
-                text="Работа с данными" if route.key == "sql" else route.title,
+                text=route.title,
                 command=lambda key=route.key: self.navigate(key),
                 style="Nav.TButton",
                 takefocus=True,
@@ -114,16 +112,10 @@ class Shell(ttk.Frame):
                 title,
                 "Единые карточки клиентов, автомобилей и ресурсов сервиса",
             ),
-            "sql": (
-                "РАБОТА С ДАННЫМИ",
-                title,
-                "Запросы выполняются к SQLite-базе приложения",
-            ),
-            "exchange": ("РАБОТА С ДАННЫМИ", title, "Форматы обмена: CSV и JSON"),
             "summary": (
                 "",
-                "Загрузка мастеров",
-                "Администратор · контроль сроков и текущей работы сервиса",
+                "Статистика мастеров",
+                "Выполненные заказы и соблюдение сроков",
             ),
         }
         kicker, title, default_subtitle = captions.get(active, ("", title, ""))
@@ -135,5 +127,5 @@ class Shell(ttk.Frame):
         self.title.configure(text=title)
         self.subtitle.configure(text=subtitle or default_subtitle)
         for key, link in self.buttons.items():
-            selected = key == ("sql" if active == "exchange" else active)
+            selected = key == active
             link.configure(style="ActiveNav.TButton" if selected else "Nav.TButton")

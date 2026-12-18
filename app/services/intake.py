@@ -91,8 +91,14 @@ class IntakeService:
     def lookups(self) -> dict:
         self.auth.require("orders.create")
         repository = Repository(self.database)
+        client_phones = {}
+        for row in self.database.query(
+            "SELECT client_id, phone FROM Client_Phone ORDER BY client_id, phone"
+        ):
+            client_phones.setdefault(row["client_id"], []).append(row["phone"])
         return {
             "clients": [dict(r) for r in repository.clients()],
+            "client_phones": client_phones,
             "automobiles": [dict(r) for r in repository.automobiles()],
             "masters": [dict(r) for r in repository.records("Master")],
             "services": [dict(r) for r in repository.records("Service")],

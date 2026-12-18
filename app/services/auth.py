@@ -25,9 +25,6 @@ ADMIN_ACTIONS = frozenset(
         "orders.issue",
         "catalog.read",
         "catalog.write",
-        "sql.execute",
-        "data.import",
-        "data.export",
     }
 )
 MASTER_ACTIONS = frozenset(

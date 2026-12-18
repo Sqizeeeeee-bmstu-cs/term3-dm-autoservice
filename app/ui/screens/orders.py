@@ -77,7 +77,8 @@ class OrdersScreen(ttk.Frame):
         self.placeholder.bind("<Button-1>", lambda _event: search.focus_set())
 
         def placeholder(_event=None, *_args):
-            if self.search.get() or self.focus_get() == search:
+            # Внутренний список Combobox существует только в Tcl.
+            if self.search.get() or str(self.tk.call("focus")) == str(search):
                 self.placeholder.grid_remove()
             else:
                 self.placeholder.grid()

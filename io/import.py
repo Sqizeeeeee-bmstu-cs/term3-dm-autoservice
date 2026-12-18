@@ -32,6 +32,7 @@ from sqlalchemy import (
     inspect,
 )
 from sqlalchemy.engine import Engine
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -85,7 +86,7 @@ def read_csv(path: Path, delimiter: str = ";", legacy_empty_null: bool = False):
 
 
 def read_json(path: Path):
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8-sig") as f:
         data = json.load(f)
     if not isinstance(data, list) or not all(isinstance(r, dict) for r in data):
         raise ValueError("JSON должен быть массивом объектов [{...}, {...}]")
@@ -170,6 +171,10 @@ def main():
         "--legacy-empty-null", action="store_true",
         help="старый CSV: пустое поле означает NULL, обратные косые черты не декодируются",
     )
+    parser.add_argument(
+        "--skip-duplicates", action="store_true",
+        help="пропускать строки с конфликтом первичного или уникального ключа",
+    )
     args = parser.parse_args()
 
     file_path = resolve_path(args.file)
@@ -223,6 +228,10 @@ def main():
                     f"таблицы {table_name}: {missing_required}"
                 )
 
+        statement = table.insert()
+        if args.skip_duplicates:
+            statement = insert(table).on_conflict_do_nothing()
+        added = 0
         # engine.begin(): одна транзакция, commit при успехе, rollback при исключении
         with engine.begin() as conn:
             for i, row in enumerate(rows, start=1):
@@ -232,11 +241,22 @@ def main():
                 else:
                     values = coerce(table, row, i)
                 try:
-                    conn.execute(table.insert().values(**values))
+                    added += conn.execute(statement.values(**values)).rowcount
                 except IntegrityError as e:
-                    raise ValueError(f"строка {i}: {e.orig} | {row}") from e
+                    if "FOREIGN KEY" in str(e.orig):
+                        raise ValueError(
+                            f"строка {i}: отсутствует связанная запись. "
+                            "Сначала загрузите родительскую таблицу."
+                        ) from e
+                    raise ValueError(f"строка {i}: {e.orig}") from e
 
-        print(f"Загружено {len(rows)} строк в таблицу {table_name} из {file_path.name}")
+        if args.skip_duplicates:
+            print(
+                f"{file_path.name} → {table_name}. Добавлено: {added}. "
+                f"Пропущено по совпадению ключа: {len(rows) - added}."
+            )
+        else:
+            print(f"Загружено {added} строк в таблицу {table_name} из {file_path.name}")
     except (ValueError, SQLAlchemyError) as e:
         print(f"Ошибка, загрузка отменена (откат): {e}", file=sys.stderr)
         sys.exit(1)

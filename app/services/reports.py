@@ -5,28 +5,91 @@ import tempfile
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from statistics import mean
 from xml.sax.saxutils import escape
 
 from app.services.dates import to_database, to_display
 from app.services.intake import money
 
 
+def order_date(value):
+    try:
+        return date.fromisoformat(value) if value else None
+    except ValueError:
+        return None
+
+
 class ReportService:
     def __init__(self, workspace):
         self.workspace = workspace
 
-    def summary(self, start, end, *, today=None):
-        self.workspace.auth.require("orders.read")
+    def _issued_orders(self):
+        for row in self.workspace.orders(status="выдан"):
+            issued = order_date(row["end_date"])
+            if issued is not None:
+                yield row, issued
+
+    def issued_date_range(self):
+        dates = [issued for _, issued in self._issued_orders()]
+        return (min(dates), max(dates)) if dates else None
+
+    def summary(self, start, end):
         start, end = to_database(start), to_database(end)
         if not start or not end or start > end:
             raise ValueError("Укажите корректный период: начало не позднее окончания.")
-        today = (today or date.today()).isoformat()
-        rows = [
-            dict(r) for r in self.workspace.orders() if start <= r["start_date"] <= end
-        ]
-        active = [r for r in rows if r["status"] not in {"выдан", "отменён"}]
-        overdue = [r for r in active if r["planned_date"] and r["planned_date"] < today]
-        return rows, active, overdue
+        start, end = date.fromisoformat(start), date.fromisoformat(end)
+        masters = {
+            row["master_id"]: {
+                "master_id": row["master_id"],
+                "master_name": " ".join(
+                    row[key]
+                    for key in ("last_name", "first_name", "middle_name")
+                    if row[key]
+                ),
+                "issued": 0,
+                "durations": [],
+                "delays": [],
+                "with_plan": 0,
+            }
+            for row in self.workspace.records("Master")
+        }
+        for order, issued in self._issued_orders():
+            if not start <= issued <= end:
+                continue
+            master = masters[order["master_id"]]
+            master["issued"] += 1
+            received = order_date(order["start_date"])
+            if received is not None and received <= issued:
+                master["durations"].append((issued - received).days)
+            planned = order_date(order["planned_date"])
+            if planned is not None:
+                master["with_plan"] += 1
+                if issued > planned:
+                    master["delays"].append((issued - planned).days)
+        stats = []
+        for master in masters.values():
+            durations = master.pop("durations")
+            delays = master.pop("delays")
+            with_plan = master.pop("with_plan")
+            stats.append(
+                {
+                    **master,
+                    "average_duration": mean(durations) if durations else None,
+                    "late": len(delays),
+                    "on_time": (with_plan - len(delays)) / with_plan
+                    if with_plan
+                    else None,
+                    "average_delay": mean(delays) if delays else None,
+                }
+            )
+        return sorted(
+            stats,
+            key=lambda row: (
+                -row["issued"],
+                row["master_name"].casefold(),
+                row["master_id"],
+            ),
+        )
 
     def document(self, number):
         row = dict(self.workspace.order(number))

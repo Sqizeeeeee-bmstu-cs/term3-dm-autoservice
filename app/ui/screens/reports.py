@@ -21,12 +21,12 @@ class SummaryScreen(ttk.Frame):
         self.app = app
         self.columnconfigure(0, weight=1)
         self.rowconfigure(2, weight=1)
-        card = Card(self, "Период приёма заказов")
+        card = Card(self, "Период выдачи заказов")
         card.grid(row=0, column=0, sticky="ew", pady=(0, 16))
         for col in (0, 1):
             card.body.columnconfigure(col, weight=1)
-        latest = app.workspace.orders()
-        end = date.fromisoformat(latest[0]["start_date"]) if latest else date.today()
+        bounds = app.reports.issued_date_range()
+        end = bounds[1] if bounds else date.today()
         start = end.replace(day=1)
         self.start = Field(
             card.body, "С · ДД.ММ.ГГГГ", value=start.strftime("%d.%m.%Y")
@@ -35,58 +35,89 @@ class SummaryScreen(ttk.Frame):
         self.start.grid(row=0, column=0, sticky="ew", padx=(0, 12))
         self.end.grid(row=0, column=1, sticky="ew", padx=(0, 12))
         button(card.body, "Показать", self.refresh, primary=True).grid(
-            row=0, column=2, sticky="s"
+            row=0, column=2, sticky="s", padx=(0, 8)
+        )
+        button(card.body, "Все даты", self.show_all_dates).grid(
+            row=0, column=3, sticky="s"
         )
         self.message = MessageBar(self)
-        self.message.grid(row=1, column=0, sticky="ew", pady=(0, 16))
+        self.message.grid(row=1, column=0, sticky="ew", pady=(0, 12))
         self.table = DataTable(
             self,
             [
-                Column("master_name", "Мастер", 260),
-                Column("order_number", "Заказ", 100),
-                Column("status", "Состояние", 260),
-                Column("planned", "Плановая готовность", 200),
+                Column("master_name", "Мастер", 240),
+                Column("issued", "Выдано", 72),
+                Column("average_duration", "Средний срок, дн.", 135),
+                Column("late", "С опозданием", 105),
+                Column("on_time", "В срок, %", 85),
+                Column("average_delay", "Ср. просрочка, дн.", 126),
             ],
-            on_open=lambda number: app.navigate("order", order_number=number),
+            fit_columns=True,
         )
-        self.table.grid(row=2, column=0, sticky="nsew", pady=(0, 16))
-        attention = Card(self, "Какой заказ требует внимания?")
-        attention.grid(row=3, column=0, sticky="ew")
-        self.attention = ttk.Label(
-            attention.body, style="Card.TLabel", justify="left", wraplength=950
+        ttk.Style(self).configure("Summary.Treeview", rowheight=34)
+        self.table.tree.configure(style="Summary.Treeview")
+        self.table.grid(row=2, column=0, sticky="nsew")
+        self.table.status.grid_remove()
+        note = ttk.Label(
+            self,
+            text=(
+                "Средний срок считается от приёма до выдачи. Показатель «В срок» "
+                "учитывает заказы с плановой датой. Средняя просрочка считается "
+                "только по заказам, выданным позже плана."
+            ),
+            style="Muted.TLabel",
+            justify="left",
         )
-        self.attention.grid(row=0, column=0, sticky="ew")
-        attention.body.bind(
+        note.grid(row=3, column=0, sticky="ew", pady=(12, 0))
+        self.bind(
             "<Configure>",
-            lambda event: self.attention.configure(wraplength=max(200, event.width)),
+            lambda event: note.configure(wraplength=max(200, event.width)),
         )
         for field in (self.start, self.end):
             field.entry.bind("<Return>", lambda _event: self.refresh())
 
-    def refresh(self):
+    def show_all_dates(self):
         try:
-            rows, active, overdue = self.app.reports.summary(
-                self.start.value.get(), self.end.value.get()
-            )
-            self.table.set_rows(
-                [{**r, "planned": to_display(r["planned_date"]) or "—"} for r in rows],
-                key=lambda r: r["order_number"],
-            )
-            self.message.show(
-                f"В периоде: {len(rows)} заказов · в ремонте: {len(active)} · просрочено: {len(overdue)}"
-            )
-            if overdue:
-                row = min(overdue, key=lambda r: r["planned_date"])
-                days = (date.today() - date.fromisoformat(row["planned_date"])).days
-                text = f"Заказ № {row['order_number']} просрочен на {days} дн. Плановая готовность — {to_display(row['planned_date'])}, состояние — «{row['status']}». Мастер: {row['master_name']}. Уточните срок завершения и уведомите клиента."
-            else:
-                text = "В выбранном периоде нет незавершённых заказов с истёкшей плановой датой."
-            self.attention.configure(
-                text=text
-                + "\n\nУчитываются заказы, принятые в выбранном периоде. Двойное нажатие на строку откроет карточку."
-            )
+            bounds = self.app.reports.issued_date_range()
+            if bounds:
+                start, end = bounds
+                self.start.value.set(to_display(start.isoformat()))
+                self.end.value.set(to_display(end.isoformat()))
         except ERRORS as error:
             self.message.show(str(error), error=True)
+            return
+        self.refresh()
+
+    def refresh(self):
+        try:
+            stats = self.app.reports.summary(
+                self.start.value.get(), self.end.value.get()
+            )
+        except ERRORS as error:
+            self.table.set_rows([], key=lambda row: row["master_id"])
+            self.message.show(str(error), error=True)
+            return
+
+        def number(value, scale=1):
+            return "—" if value is None else f"{value * scale:.1f}".replace(".", ",")
+
+        self.table.set_rows(
+            [
+                {
+                    **row,
+                    "average_duration": number(row["average_duration"]),
+                    "on_time": number(row["on_time"], 100),
+                    "average_delay": number(row["average_delay"]),
+                }
+                for row in stats
+            ],
+            key=lambda row: row["master_id"],
+        )
+        with_orders = sum(row["issued"] > 0 for row in stats)
+        self.message.show(
+            f"Выдано заказов: {sum(row['issued'] for row in stats)} · "
+            f"Мастеров с выдачами: {with_orders} из {len(stats)}"
+        )
 
 
 class SaveDocumentDialog(ModalDialog):
@@ -145,6 +176,16 @@ class SaveDocumentDialog(ModalDialog):
             ):
                 return
             self.result = self.app.reports.save_pdf(self.number, target)
+        except ModuleNotFoundError as error:
+            if error.name != "reportlab":
+                raise
+            self.message.show(
+                "Для сохранения PDF установите зависимости приложения: "
+                "python -m pip install -e .",
+                error=True,
+            )
+            self.message.grid()
+            return
         except ERRORS as error:
             self.message.show(str(error), error=True)
             self.message.grid()

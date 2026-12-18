@@ -18,14 +18,12 @@ ROUTES = {
     route.key: route
     for route in (
         Route("orders", "Журнал заказов", ("administrator",), "orders.read"),
-        Route("intake", "Приёмка автомобиля", ("administrator",), "orders.create"),
+        Route("intake", "Новый заказ", ("administrator",), "orders.create"),
         Route("order", "Карточка заказа", ("administrator",), "orders.read", True),
         Route("tasks", "Мои задания", ("master",), "orders.read"),
         Route("repair", "Ремонт автомобиля", ("master",), "repair.status", True),
         Route("parts", "Списание запчастей", ("master",), "repair.parts", True),
         Route("catalogs", "Справочники", ("administrator",), "catalog.read"),
-        Route("sql", "SQL-запрос", ("administrator",), "sql.execute"),
-        Route("exchange", "Импорт и экспорт", ("administrator",), "data.import"),
         Route("summary", "Сводка", ("administrator",), "orders.read"),
         Route("document", "Документы", ("administrator",), "orders.read"),
     )

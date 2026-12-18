@@ -429,15 +429,21 @@ def _rounded_controls(root, style):
     root._theme_images = []
 
     def tile(fill, border, radius=7):
-        size = 2 * radius + 4
-        picture = tk.PhotoImage(master=root, width=size, height=size)
-        for y in range(size):
-            for x in range(size):
-                cx = min(max(x, radius), size - radius - 1)
-                cy = min(max(y, radius), size - radius - 1)
-                distance = math.hypot(x - cx, y - cy)
-                if distance <= radius:
-                    picture.put(border if distance > radius - 1 else fill, (x, y))
+        # ttk мостит середину изображения без масштабирования. На macOS плитка
+        # 2×2 требовала тысяч операций на кнопку. Углы остаются того же радиуса.
+        edge = radius + 1
+        width, height = 2 * edge + 128, 2 * edge + 32
+        picture = tk.PhotoImage(master=root, width=width, height=height)
+        picture.put(border, to=(0, radius, width, height - radius))
+        picture.put(fill, to=(1, radius, width - 1, height - radius))
+        for y in range(radius):
+            dy = radius - y
+            outer = radius - math.isqrt(radius**2 - dy**2)
+            for row in (y, height - 1 - y):
+                picture.put(border, to=(outer, row, width - outer, row + 1))
+                if y:
+                    inner = radius - math.isqrt((radius - 1) ** 2 - dy**2)
+                    picture.put(fill, to=(inner, row, width - inner, row + 1))
         root._theme_images.append(picture)
         return picture
 
@@ -465,6 +471,8 @@ def _rounded_controls(root, style):
             ("active", active),
             ("focus", focus),
             border=8,
+            width=18,
+            height=18,
             sticky="nsew",
         )
         style.layout(
@@ -504,6 +512,8 @@ def _rounded_controls(root, style):
         tile(COLORS["surface"], COLORS["border"], 6),
         ("selected", tile(COLORS["selected"], COLORS["selected"], 6)),
         border=7,
+        width=16,
+        height=16,
         sticky="nsew",
     )
     style.layout(
@@ -546,6 +556,8 @@ def _rounded_controls(root, style):
         ("focus", focus),
         ("readonly", readonly),
         border=7,
+        width=16,
+        height=16,
         sticky="nsew",
     )
     style.layout(
@@ -603,6 +615,8 @@ def _rounded_controls(root, style):
             "image",
             tile(COLORS["background"], COLORS["background"], 3),
             border=4,
+            width=10,
+            height=10,
             sticky="nsew",
         )
         style.element_create(

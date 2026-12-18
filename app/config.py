@@ -12,10 +12,7 @@ class AppConfig:
     """Общие настройки; подключение к БД создаётся отдельно."""
 
     database: Path = PROJECT_ROOT / "db" / "autoservice.sqlite"
-    import_directory: Path = PROJECT_ROOT / "data_import"
     export_directory: Path = PROJECT_ROOT / "data_export"
-    scripts_directory: Path = PROJECT_ROOT / "io"
-    queries_file: Path = PROJECT_ROOT / "lab2" / "querries.sql"
     accounts_file: Path = PROJECT_ROOT / ".local" / "accounts.sqlite"
 
 
